@@ -3,138 +3,330 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"strings"
 
-	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mattn/go-isatty"
 )
 
-// ImportChoice represents the user's selection in the import conflict prompt.
-type ImportChoice string
+// importKeyStatus classifies a parsed key relative to the target namespace.
+type importKeyStatus int
 
 const (
-	// ImportChoiceNewOnly imports only new secrets, skipping pre-existing ones.
-	ImportChoiceNewOnly ImportChoice = "new-only"
-	// ImportChoiceOverwrite imports all secrets, overwriting pre-existing ones.
-	ImportChoiceOverwrite ImportChoice = "overwrite"
-	// ImportChoiceCancel aborts the import without making any changes.
-	ImportChoiceCancel ImportChoice = "cancel"
+	// importKeyNew is a key not yet stored in the namespace.
+	importKeyNew importKeyStatus = iota
+	// importKeyOverwrite is a key that already exists and would be replaced.
+	importKeyOverwrite
+	// importKeyEmpty is a key with an empty value; it is never imported.
+	importKeyEmpty
 )
 
-// runImportChoiceFn is the test seam mirroring runBackendSelectorFn.
-// Tests replace this with a stub; production wiring points to runImportChoice.
-var runImportChoiceFn = runImportChoice
-
-// importItem adapts an ImportChoice into a bubbles/list.Item.
-type importItem struct {
-	title  string
-	choice ImportChoice
+func (s importKeyStatus) badge() string {
+	switch s {
+	case importKeyOverwrite:
+		return importOverwriteBadge.Render("[overwrite]")
+	case importKeyEmpty:
+		return promptMutedStyle.Render("[empty]")
+	default:
+		return importNewBadge.Render("[new]")
+	}
 }
 
-func (i importItem) Title() string       { return i.title }
-func (i importItem) Description() string { return "" }
-func (i importItem) FilterValue() string { return i.title }
+// importKeyItem is one row of the key picker. It deliberately carries only
+// the key name and status, never the value, so the picker cannot render it.
+type importKeyItem struct {
+	Key      string
+	Status   importKeyStatus
+	Selected bool
+}
 
-// importModel holds the Bubble Tea state for the import choice prompt.
-type importModel struct {
-	list      list.Model
-	choice    *ImportChoice
+func (i importKeyItem) selectable() bool { return i.Status != importKeyEmpty }
+
+var (
+	// ANSI-16 styles consistent with cmd/backend_tui.go.
+	importNewBadge       = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	importOverwriteBadge = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	importCursorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Bold(true)
+)
+
+const (
+	importPickerDefaultRows = 10
+	// importPickerChrome is the number of non-item rows: title, two scroll
+	// indicators, and the footer.
+	importPickerChrome = 4
+)
+
+// runImportPickerFn is the test seam for the interactive key picker. It
+// returns the selected key names, or ErrCancelled.
+var runImportPickerFn = runImportPicker
+
+// importInteractiveFn is the test seam reporting whether import may show its
+// interactive picker.
+var importInteractiveFn = importInteractive
+
+// importInteractive reports whether the key picker can run. A piped stdin
+// normally means a scripted run, unless stdin carries the .env data itself
+// ("import -"); either way the UI needs a real terminal from openTTYIOFn.
+func importInteractive(fromStdin bool) bool {
+	if !fromStdin && !isTerminalFile(os.Stdin) {
+		return false
+	}
+	in, out, closeFn, err := openTTYIOFn()
+	if err != nil {
+		return false
+	}
+	defer closeFn()
+	return isTerminalFile(in) && isTerminalFile(out)
+}
+
+// importPickerModel is an inline Bubble Tea multi-select checkbox list of key
+// names with [new]/[overwrite]/[empty] badges.
+type importPickerModel struct {
+	items     []importKeyItem
+	cursor    int
+	offset    int
+	rows      int
+	submitted bool
 	cancelled bool
-	nItems    int
 }
 
-// Init is required by tea.Model. No async work to kick off.
-func (m importModel) Init() tea.Cmd { return nil }
+func newImportPickerModel(items []importKeyItem) importPickerModel {
+	m := importPickerModel{items: append([]importKeyItem(nil), items...), rows: importPickerDefaultRows}
+	for i, it := range m.items {
+		if !it.selectable() {
+			m.items[i].Selected = false
+		}
+	}
+	m.clampRows()
+	return m
+}
 
-// Update handles key presses and window resizes.
-func (m importModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m *importPickerModel) clampRows() {
+	if m.rows > len(m.items) {
+		m.rows = len(m.items)
+	}
+	if m.rows < 1 {
+		m.rows = 1
+	}
+}
+
+func (m *importPickerModel) scrollToCursor() {
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	}
+	if m.cursor >= m.offset+m.rows {
+		m.offset = m.cursor - m.rows + 1
+	}
+	maxOffset := len(m.items) - m.rows
+	if maxOffset < 0 {
+		maxOffset = 0
+	}
+	if m.offset > maxOffset {
+		m.offset = maxOffset
+	}
+	if m.offset < 0 {
+		m.offset = 0
+	}
+}
+
+func (m *importPickerModel) moveCursor(delta int) {
+	if len(m.items) == 0 {
+		return
+	}
+	m.cursor += delta
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+	if m.cursor > len(m.items)-1 {
+		m.cursor = len(m.items) - 1
+	}
+	m.scrollToCursor()
+}
+
+// toggleAll selects every selectable key, or clears them all when every
+// selectable key is already selected.
+func (m *importPickerModel) toggleAll() {
+	all := true
+	for _, it := range m.items {
+		if it.selectable() && !it.Selected {
+			all = false
+			break
+		}
+	}
+	for i := range m.items {
+		if m.items[i].selectable() {
+			m.items[i].Selected = !all
+		}
+	}
+}
+
+func (m importPickerModel) Init() tea.Cmd { return nil }
+
+func (m importPickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		h, v := lipgloss.NewStyle().Margin(1, 2).GetFrameSize()
-		desired := compactHeight(m.nItems, false, nil)
-		if desired > msg.Height-v {
-			desired = msg.Height - v
+		m.rows = msg.Height - importPickerChrome
+		if m.rows > importPickerDefaultRows*2 {
+			m.rows = importPickerDefaultRows * 2
 		}
-		if desired < 1 {
-			desired = 1
-		}
-		m.list.SetSize(msg.Width-h, desired)
+		m.clampRows()
+		m.scrollToCursor()
 		return m, nil
 	case tea.KeyMsg:
+		// Fast typing (or tmux send-keys) can deliver several runes in one
+		// message; apply them one at a time. Pasted text is ignored.
+		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 {
+			if msg.Paste {
+				return m, nil
+			}
+			var next tea.Model = m
+			for _, r := range msg.Runes {
+				var cmd tea.Cmd
+				next, cmd = next.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+				if cmd != nil {
+					return next, cmd
+				}
+			}
+			return next, nil
+		}
 		switch msg.String() {
-		case "q", "esc", "ctrl+c":
+		case "ctrl+c", "esc", "q":
 			m.cancelled = true
 			return m, tea.Quit
 		case "enter":
-			if item, ok := m.list.SelectedItem().(importItem); ok {
-				m.choice = &item.choice
-				return m, tea.Quit
+			m.submitted = true
+			return m, tea.Quit
+		case "up", "k":
+			m.moveCursor(-1)
+		case "down", "j":
+			m.moveCursor(1)
+		case "pgup":
+			m.moveCursor(-m.rows)
+		case "pgdown":
+			m.moveCursor(m.rows)
+		case "home", "g":
+			m.moveCursor(-len(m.items))
+		case "end", "G":
+			m.moveCursor(len(m.items))
+		case " ", "x":
+			if len(m.items) > 0 && m.items[m.cursor].selectable() {
+				m.items[m.cursor].Selected = !m.items[m.cursor].Selected
 			}
+		case "a":
+			m.toggleAll()
 		}
 	}
-	var cmd tea.Cmd
-	m.list, cmd = m.list.Update(msg)
-	return m, cmd
+	return m, nil
 }
 
-// View renders the list and footer hint.
-func (m importModel) View() string {
-	footer := reasonStyle.Render("↑/↓ or k/j: navigate • enter: select • q/esc: cancel")
-	return m.list.View() + "\n" + footer + "\n"
+func (m importPickerModel) selectedCount() int {
+	n := 0
+	for _, it := range m.items {
+		if it.Selected {
+			n++
+		}
+	}
+	return n
 }
 
-const importNonTTYHint = `Not a TTY. To import non-interactively, use:
-  obscuro import FILE --on-conflict=skip
-  obscuro import FILE --on-conflict=overwrite
-  obscuro import FILE --on-conflict=fail
-Or run in an interactive terminal.
-`
+func (m importPickerModel) selectableCount() int {
+	n := 0
+	for _, it := range m.items {
+		if it.selectable() {
+			n++
+		}
+	}
+	return n
+}
 
-// runImportChoice presents the interactive import conflict prompt.
-// Returns ErrNonInteractive when stdin is not a TTY, ErrCancelled when the
-// user quits without selecting.
-func runImportChoice(newCount, existingCount int) (ImportChoice, error) {
-	if !isatty.IsTerminal(os.Stdin.Fd()) {
-		fmt.Fprint(os.Stderr, importNonTTYHint)
-		return ImportChoiceCancel, ErrNonInteractive
+// selectedKeys returns the selected key names in display order.
+func (m importPickerModel) selectedKeys() []string {
+	var keys []string
+	for _, it := range m.items {
+		if it.Selected {
+			keys = append(keys, it.Key)
+		}
+	}
+	return keys
+}
+
+func (m importPickerModel) View() string {
+	title := promptLabelStyle.Render("Select keys to import")
+	if m.cancelled {
+		return title + " " + promptMutedStyle.Render("(cancelled)") + "\n"
+	}
+	counts := fmt.Sprintf("(%d of %d selected)", m.selectedCount(), m.selectableCount())
+	if m.submitted {
+		return title + " " + promptMutedStyle.Render(counts) + "\n"
 	}
 
-	var items []list.Item
-	if existingCount > 0 {
-		items = []list.Item{
-			importItem{title: "Import new secrets only", choice: ImportChoiceNewOnly},
-			importItem{title: "Import new and overwrite existing", choice: ImportChoiceOverwrite},
-			importItem{title: "Cancel", choice: ImportChoiceCancel},
-		}
+	var b strings.Builder
+	b.WriteString(title + " " + promptMutedStyle.Render(counts) + "\n")
+
+	end := m.offset + m.rows
+	if end > len(m.items) {
+		end = len(m.items)
+	}
+	if m.offset > 0 {
+		b.WriteString(promptMutedStyle.Render(fmt.Sprintf("  ↑ %d more", m.offset)) + "\n")
 	} else {
-		items = []list.Item{
-			importItem{title: fmt.Sprintf("Import %d new secret(s)", newCount), choice: ImportChoiceNewOnly},
-			importItem{title: "Cancel", choice: ImportChoiceCancel},
+		b.WriteString("\n")
+	}
+	for i := m.offset; i < end; i++ {
+		it := m.items[i]
+		cursor := "  "
+		if i == m.cursor {
+			cursor = importCursorStyle.Render("› ")
 		}
+		box := "[ ]"
+		switch {
+		case !it.selectable():
+			box = promptMutedStyle.Render("[-]")
+		case it.Selected:
+			box = importNewBadge.Render("[x]")
+		}
+		name := it.Key
+		if !it.selectable() {
+			name = promptMutedStyle.Render(name)
+		}
+		b.WriteString(cursor + box + " " + name + " " + it.Status.badge() + "\n")
 	}
+	if rest := len(m.items) - end; rest > 0 {
+		b.WriteString(promptMutedStyle.Render(fmt.Sprintf("  ↓ %d more", rest)) + "\n")
+	} else {
+		b.WriteString("\n")
+	}
+	b.WriteString(promptMutedStyle.Render("↑/↓ move • space toggle • a all/none • enter confirm • esc cancel") + "\n")
+	return b.String()
+}
 
-	delegate := list.NewDefaultDelegate()
-	delegate.ShowDescription = false
-	n := len(items)
-	m := importModel{nItems: n}
-	m.list = list.New(items, delegate, 60, compactHeight(n, false, nil))
-	m.list.Title = "How should conflicts be handled?"
-	m.list.SetShowStatusBar(false)
-	m.list.SetFilteringEnabled(false)
-	m.list.SetShowHelp(false)
-
-	final, err := tea.NewProgram(m).Run()
+// runImportPicker shows the key picker on the terminal from openTTYIOFn (never
+// stdin, which may carry the .env data). It returns ErrNonInteractive when no
+// terminal is available and ErrCancelled when the user aborts.
+func runImportPicker(items []importKeyItem) ([]string, error) {
+	in, out, closeFn, err := openTTYIOFn()
 	if err != nil {
-		return ImportChoiceCancel, fmt.Errorf("running import choice: %w", err)
+		return nil, fmt.Errorf("%w: %v", ErrNonInteractive, err)
+	}
+	defer closeFn()
+	if !isTerminalFile(in) || !isTerminalFile(out) {
+		return nil, ErrNonInteractive
 	}
 
-	fm, ok := final.(importModel)
+	final, err := tea.NewProgram(
+		newImportPickerModel(items),
+		tea.WithInput(in),
+		tea.WithOutput(out),
+	).Run()
+	if err != nil {
+		return nil, fmt.Errorf("running import key picker: %w", err)
+	}
+	fm, ok := final.(importPickerModel)
 	if !ok {
-		return ImportChoiceCancel, fmt.Errorf("unexpected final model type %T", final)
+		return nil, fmt.Errorf("unexpected picker model type %T", final)
 	}
-	if fm.cancelled || fm.choice == nil {
-		return ImportChoiceCancel, ErrCancelled
+	if fm.cancelled || !fm.submitted {
+		return nil, ErrCancelled
 	}
-	return *fm.choice, nil
+	return fm.selectedKeys(), nil
 }
