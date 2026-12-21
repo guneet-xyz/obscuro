@@ -188,22 +188,26 @@ func normalizeEditorOutput(original, edited []byte) []byte {
 }
 
 // editorTempFilename returns a safe filename inside the private temp directory
-// derived from keyName, falling back to "secret" if keyName is empty or unsafe.
+// derived from keyName. The result always has a fixed "obscuro-" prefix and
+// ".txt" suffix so the base name can never be a Windows reserved device name
+// (CON, NUL, COM1, LPT1, CONIN$, ...) on any OS. Unsafe or empty key names
+// fall back to "obscuro-secret.txt".
 func editorTempFilename(keyName string) string {
+	const prefix, suffix, fallback = "obscuro-", ".txt", "obscuro-secret.txt"
 	if keyName == "" || len(keyName) > 64 {
-		return "secret"
+		return fallback
 	}
 	for i := 0; i < len(keyName); i++ {
 		c := keyName[i]
 		isAlphaNum := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
 		if i == 0 && !isAlphaNum {
-			return "secret"
+			return fallback
 		}
 		if !isAlphaNum && c != '_' && c != '-' && c != '.' {
-			return "secret"
+			return fallback
 		}
 	}
-	return keyName
+	return prefix + keyName + suffix
 }
 
 // secureRemoveTempDir overwrites tmpPath with zeros (best-effort) and removes
@@ -233,12 +237,35 @@ func secureRemoveTempDir(dir, tmpPath string, minSize int) {
 	_ = os.RemoveAll(dir)
 }
 
+// editorInterruptedError is the error returned when SIGINT/SIGTERM cancels an edit.
+func editorInterruptedError(sig os.Signal) error {
+	return fmt.Errorf("editor interrupted by signal (%s), changes discarded", sig)
+}
+
+// stopEditorSignals unregisters sigCh and reports any SIGINT/SIGTERM that was
+// delivered before unregistration (for example after the editor exited but
+// before the edit was accepted). signal.Stop guarantees no further sends to
+// sigCh once it returns, so draining afterwards closes the late-signal race.
+func stopEditorSignals(sigCh chan os.Signal) error {
+	signal.Stop(sigCh)
+	select {
+	case sig := <-sigCh:
+		return editorInterruptedError(sig)
+	default:
+		return nil
+	}
+}
+
+// editorExitedHook is a test seam invoked after the editor exits successfully
+// and before pending signals are checked. It is nil in production.
+var editorExitedHook func()
+
 // runEditorWithSignals starts the editor command and waits for it to exit while
 // handling SIGINT/SIGTERM so the caller can always wipe and remove the temp dir.
 func runEditorWithSignals(c *exec.Cmd, sigCh <-chan os.Signal) error {
 	select {
 	case sig := <-sigCh:
-		return fmt.Errorf("editor interrupted by signal (%s), changes discarded", sig)
+		return editorInterruptedError(sig)
 	default:
 	}
 
@@ -273,7 +300,7 @@ func runEditorWithSignals(c *exec.Cmd, sigCh <-chan os.Signal) error {
 			}
 			<-waitCh
 		}
-		return fmt.Errorf("editor interrupted by signal (%s), changes discarded", sig)
+		return editorInterruptedError(sig)
 	}
 }
 
@@ -345,6 +372,9 @@ func launchEditor(initial []byte, keyName string) (edited []byte, changed bool, 
 	if err := runEditorWithSignals(c, sigCh); err != nil {
 		return nil, false, err
 	}
+	if editorExitedHook != nil {
+		editorExitedHook()
+	}
 
 	rawEdited, err := os.ReadFile(tmpPath)
 	if err != nil {
@@ -353,6 +383,13 @@ func launchEditor(initial []byte, keyName string) (edited []byte, changed bool, 
 	defer clear(rawEdited)
 	if len(rawEdited) > maxWritten {
 		maxWritten = len(rawEdited)
+	}
+
+	// Wipe the plaintext before restoring default signal disposition, then
+	// discard the edit if SIGINT/SIGTERM arrived after the editor exited.
+	cleanup()
+	if err := stopEditorSignals(sigCh); err != nil {
+		return nil, false, err
 	}
 
 	normalized := normalizeEditorOutput(initial, rawEdited)

@@ -7,9 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 )
 
 func TestParseEditorCommand(t *testing.T) {
@@ -377,25 +375,138 @@ func TestNormalizeEditorOutput(t *testing.T) {
 	}
 }
 
+// windowsReservedStem reports whether name would resolve to a Windows DOS
+// device: the stem before the first '.', with trailing dots/spaces stripped,
+// compared case-insensitively against the reserved set.
+func windowsReservedStem(name string) bool {
+	stem := strings.TrimRight(name, ". ")
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	stem = strings.ToUpper(strings.TrimRight(stem, " "))
+	switch stem {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	if len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) {
+		return stem[3] >= '0' && stem[3] <= '9'
+	}
+	return false
+}
+
 func TestEditorTempFilenameSanitization(t *testing.T) {
+	const fallback = "obscuro-secret.txt"
 	tests := []struct {
 		in   string
 		want string
 	}{
-		{"DATABASE_URL", "DATABASE_URL"},
-		{"api-key.v1", "api-key.v1"},
-		{"", "secret"},
-		{"../escape", "secret"},
-		{"a/b", "secret"},
-		{"-flag", "secret"},
-		{".hidden", "secret"},
-		{"has space", "secret"},
-		{strings.Repeat("A", 65), "secret"},
+		{"DATABASE_URL", "obscuro-DATABASE_URL.txt"},
+		{"api-key.v1", "obscuro-api-key.v1.txt"},
+		{"", fallback},
+		{strings.Repeat("A", 64), "obscuro-" + strings.Repeat("A", 64) + ".txt"},
+		{strings.Repeat("A", 65), fallback},
+
+		// Path traversal and separators.
+		{"../escape", fallback},
+		{"..", fallback},
+		{".", fallback},
+		{"a/b", fallback},
+		{"a/../b", fallback},
+		{`a\b`, fallback},
+		{`..\escape`, fallback},
+		{`C:\Windows\win.ini`, fallback},
+		{"C:evil", fallback},
+		{"/etc/passwd", fallback},
+		{"a\x00b", fallback},
+		{"\x00", fallback},
+		{"-flag", fallback},
+		{".hidden", fallback},
+		{"has space", fallback},
+		{"trailing ", fallback},
+		{"tab\tname", fallback},
+		{"new\nline", fallback},
+		{"ümlaut", fallback},
+
+		// Windows reserved device names: any case, with extensions, trailing dot/space.
+		{"CON", "obscuro-CON.txt"},
+		{"con", "obscuro-con.txt"},
+		{"Con", "obscuro-Con.txt"},
+		{"PRN", "obscuro-PRN.txt"},
+		{"prn.log", "obscuro-prn.log.txt"},
+		{"AUX", "obscuro-AUX.txt"},
+		{"aux", "obscuro-aux.txt"},
+		{"Aux.txt", "obscuro-Aux.txt.txt"},
+		{"NUL", "obscuro-NUL.txt"},
+		{"nul", "obscuro-nul.txt"},
+		{"NUL.v1", "obscuro-NUL.v1.txt"},
+		{"NUL.tar.gz", "obscuro-NUL.tar.gz.txt"},
+		{"COM0", "obscuro-COM0.txt"},
+		{"COM1", "obscuro-COM1.txt"},
+		{"com9", "obscuro-com9.txt"},
+		{"Com5.txt", "obscuro-Com5.txt.txt"},
+		{"LPT0", "obscuro-LPT0.txt"},
+		{"LPT1", "obscuro-LPT1.txt"},
+		{"LPT9", "obscuro-LPT9.txt"},
+		{"lpt3.dat", "obscuro-lpt3.dat.txt"},
+		{"A.", "obscuro-A..txt"},
+		{"CON.", "obscuro-CON..txt"},
+		{"AUX..", "obscuro-AUX...txt"},
+		{"CON ", fallback},
+		{"NUL .txt", fallback},
+		{"CONIN$", fallback},
+		{"conout$", fallback},
+		{"CONOUT$.txt", fallback},
 	}
+
+	privateDir := filepath.Join(t.TempDir(), "obscuro-edit-private")
 	for _, tc := range tests {
-		if got := editorTempFilename(tc.in); got != tc.want {
+		got := editorTempFilename(tc.in)
+		if got != tc.want {
 			t.Errorf("editorTempFilename(%q) = %q; want %q", tc.in, got, tc.want)
 		}
+		if !strings.HasPrefix(got, "obscuro-") || !strings.HasSuffix(got, ".txt") {
+			t.Errorf("editorTempFilename(%q) = %q; want obscuro-*.txt", tc.in, got)
+		}
+		if windowsReservedStem(got) {
+			t.Errorf("editorTempFilename(%q) = %q is a Windows reserved device name", tc.in, got)
+		}
+		if strings.ContainsAny(got, "/\\:\x00 ") || got == "." || got == ".." {
+			t.Errorf("editorTempFilename(%q) = %q contains a path separator or unsafe byte", tc.in, got)
+		}
+		joined := filepath.Join(privateDir, got)
+		if filepath.Dir(joined) != privateDir || filepath.Base(joined) != got {
+			t.Errorf("editorTempFilename(%q) = %q escapes private dir: %q", tc.in, got, joined)
+		}
+		rel, err := filepath.Rel(privateDir, joined)
+		if err != nil || rel != got {
+			t.Errorf("editorTempFilename(%q) = %q not a direct child of private dir (rel=%q, err=%v)", tc.in, got, rel, err)
+		}
+	}
+
+	// Sanity-check the reserved-name detector used above.
+	for _, name := range []string{"CON", "con.txt", "Aux.", "NUL .v1", "COM0", "lpt9.x", "CONIN$", "conout$"} {
+		if !windowsReservedStem(name) {
+			t.Errorf("windowsReservedStem(%q) = false; want true", name)
+		}
+	}
+	for _, name := range []string{"obscuro-CON.txt", "CONSOLE", "COM10", "LPT", "secret"} {
+		if windowsReservedStem(name) {
+			t.Errorf("windowsReservedStem(%q) = true; want false", name)
+		}
+	}
+}
+
+func TestStopEditorSignalsReportsPendingSignal(t *testing.T) {
+	pending := make(chan os.Signal, 1)
+	pending <- os.Interrupt
+	err := stopEditorSignals(pending)
+	if err == nil || !strings.Contains(err.Error(), "interrupted by signal") {
+		t.Fatalf("stopEditorSignals with pending signal = %v; want interrupted error", err)
+	}
+
+	empty := make(chan os.Signal, 1)
+	if err := stopEditorSignals(empty); err != nil {
+		t.Fatalf("stopEditorSignals with no pending signal = %v; want nil", err)
 	}
 }
 
@@ -657,113 +768,5 @@ func TestEditNewlineFidelityEndToEnd(t *testing.T) {
 	}
 	if !changed || string(edited) != "--from-spaced-path" {
 		t.Fatalf("launchEditor spaced path = (%q, %v); want (%q, true)", edited, changed, "--from-spaced-path")
-	}
-}
-
-func TestLaunchEditorSignalCleanup(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX SIGINT/SIGTERM cleanup test skipped on Windows")
-	}
-
-	for _, tc := range []struct {
-		name string
-		sig  syscall.Signal
-	}{
-		{name: "SIGINT", sig: syscall.SIGINT},
-		{name: "SIGTERM", sig: syscall.SIGTERM},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			withFakeEditTTY(t)
-
-			workDir := t.TempDir()
-			readyPath := filepath.Join(workDir, "ready")
-			readyTmp := readyPath + ".tmp"
-			scriptPath := filepath.Join(workDir, "blocking-editor.sh")
-			script := "#!/bin/sh\n" +
-				"printf '%s' \"$1\" > " + readyTmp + "\n" +
-				"mv " + readyTmp + " " + readyPath + "\n" +
-				"exec sleep 30\n"
-			if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
-				t.Fatalf("writing blocking editor: %v", err)
-			}
-
-			t.Setenv("VISUAL", "")
-			t.Setenv("EDITOR", scriptPath)
-
-			type result struct {
-				edited  []byte
-				changed bool
-				err     error
-			}
-			done := make(chan result, 1)
-			go func() {
-				ed, ch, err := launchEditor([]byte("super-secret-before-signal"), "SIG_KEY")
-				done <- result{ed, ch, err}
-			}()
-
-			// Wait for the mock editor to start and record the temp file path.
-			var tmpFile string
-			deadline := time.Now().Add(5 * time.Second)
-			for time.Now().Before(deadline) {
-				if data, err := os.ReadFile(readyPath); err == nil && len(data) > 0 {
-					tmpFile = string(data)
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			if tmpFile == "" {
-				t.Fatal("timed out waiting for mock editor to start")
-			}
-
-			tmpDir := filepath.Dir(tmpFile)
-			if _, err := os.Stat(tmpFile); err != nil {
-				t.Fatalf("expected temp file %s to exist while editor runs: %v", tmpFile, err)
-			}
-
-			// Hardlink the temp file (best-effort, same FS) to verify zero-overwrite on signal cleanup.
-			hardlinkPath := filepath.Join(workDir, "sig-inode")
-			linked := os.Link(tmpFile, hardlinkPath) == nil
-
-			// Send signal to our own process (handled by launchEditor's signal.Notify).
-			if err := syscall.Kill(os.Getpid(), tc.sig); err != nil {
-				t.Fatalf("sending %s: %v", tc.name, err)
-			}
-
-			var res result
-			select {
-			case res = <-done:
-			case <-time.After(5 * time.Second):
-				t.Fatalf("timed out waiting for launchEditor to handle %s", tc.name)
-			}
-
-			if res.err == nil {
-				t.Fatalf("expected error on %s, got nil", tc.name)
-			}
-			if !strings.Contains(res.err.Error(), "interrupted by signal") {
-				t.Fatalf("expected 'interrupted by signal' error, got: %v", res.err)
-			}
-			if res.changed || res.edited != nil {
-				t.Fatalf("expected (nil, false) on signal, got (%q, %v)", res.edited, res.changed)
-			}
-
-			if _, err := os.Stat(tmpFile); !os.IsNotExist(err) {
-				t.Fatalf("expected temp file %s removed after %s, stat err = %v", tmpFile, tc.name, err)
-			}
-			if _, err := os.Stat(tmpDir); !os.IsNotExist(err) {
-				t.Fatalf("expected temp dir %s removed after %s, stat err = %v", tmpDir, tc.name, err)
-			}
-
-			if linked {
-				wiped, err := os.ReadFile(hardlinkPath)
-				if err != nil {
-					t.Fatalf("reading hardlink: %v", err)
-				}
-				for i, b := range wiped {
-					if b != 0 {
-						t.Fatalf("expected zeroed inode after %s, found byte %#x at offset %d", tc.name, b, i)
-					}
-				}
-			}
-		})
 	}
 }

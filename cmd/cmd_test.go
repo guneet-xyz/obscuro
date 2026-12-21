@@ -871,6 +871,7 @@ func TestEditTempDirIsPrivate(t *testing.T) {
 		t.Fatalf("writing fake editor: %v", err)
 	}
 
+	t.Setenv("VISUAL", "")
 	t.Setenv("EDITOR", scriptPath)
 
 	if _, _, err := execCmd(t, "edit", "MYKEY", "--password", testPassword); err != nil {
@@ -2211,9 +2212,9 @@ func TestKeychainBackendShortCircuit(t *testing.T) {
 }
 
 // requireTTYOrSkip skips the test when /dev/tty is not openable.
-// cmd/edit.go opens /dev/tty before invoking the editor (line 96), so any
-// edit-flow test that exercises the editor must skip when no controllable TTY
-// is available. The plan forbids editing cmd/edit.go.
+// launchEditor opens /dev/tty (via openEditorTTYIO/editOpenTTYFn) before
+// invoking the editor, so any edit-flow test that exercises the real TTY path
+// must skip when no controllable TTY is available.
 func requireTTYOrSkip(t *testing.T) {
 	t.Helper()
 	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
@@ -2225,7 +2226,7 @@ func requireTTYOrSkip(t *testing.T) {
 
 // writeFakeEditor writes a shell-script "editor" to a temp dir, sets EDITOR to
 // it, and returns the script directory. The body receives the temp file path
-// as $1. Pattern follows TestEditTempDirIsPrivate (cmd_test.go:583).
+// as $1. Pattern follows TestEditTempDirIsPrivate.
 func writeFakeEditor(t *testing.T, body string) string {
 	t.Helper()
 	scriptDir := t.TempDir()
@@ -2234,6 +2235,7 @@ func writeFakeEditor(t *testing.T, body string) string {
 	if err := os.WriteFile(scriptPath, []byte(scriptBody), 0o755); err != nil {
 		t.Fatalf("writing fake editor: %v", err)
 	}
+	t.Setenv("VISUAL", "")
 	t.Setenv("EDITOR", scriptPath)
 	return scriptDir
 }
@@ -2242,7 +2244,7 @@ func TestEditMissingKey(t *testing.T) {
 	setup(t)
 	initVault(t)
 
-	// Error returns at edit.go:39-41 (secret not found) before openTTY at line 96.
+	// The edit RunE reports a missing secret before launchEditor opens the TTY.
 	_, _, err := execCmd(t, "edit", "NOPE", "--password", testPassword)
 	if err == nil {
 		t.Fatal("expected error for missing key")
@@ -2260,7 +2262,7 @@ func TestEditWrongPassword(t *testing.T) {
 		t.Fatalf("set failed: %v", err)
 	}
 
-	// authenticate() fails at edit.go:28-31 before openTTY at line 96.
+	// authenticateWithConfig fails in the edit RunE before launchEditor opens the TTY.
 	_, _, err := execCmd(t, "edit", "KEY", "--password", "wrong-password")
 	if err == nil {
 		t.Fatal("expected error for wrong password")
@@ -2423,7 +2425,7 @@ func TestEditFallbackToVi(t *testing.T) {
 		t.Fatalf("set failed: %v", err)
 	}
 
-	// Build a fake "vi" in a temp dir, prepend to PATH, unset EDITOR.
+	// Build a fake "vi" in a temp dir, prepend to PATH, unset VISUAL and EDITOR.
 	fakeDir := t.TempDir()
 	sentinel := filepath.Join(fakeDir, "vi-was-invoked")
 	viPath := filepath.Join(fakeDir, "vi")
@@ -2432,6 +2434,7 @@ func TestEditFallbackToVi(t *testing.T) {
 		t.Fatalf("writing fake vi: %v", err)
 	}
 
+	t.Setenv("VISUAL", "")
 	t.Setenv("EDITOR", "")
 	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
