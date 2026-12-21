@@ -103,34 +103,24 @@ func resolveInitPassword() (string, bool, error) {
 		return envPw, false, nil
 	}
 
-	pw1, err := promptPasswordFn("Enter master password: ")
+	pw, err := promptPasswordConfirmed("Enter master password: ", "Confirm master password: ")
 	if err != nil {
 		return "", true, err
 	}
-	if strings.TrimSpace(pw1) == "" {
-		return "", true, fmt.Errorf("password cannot be empty")
-	}
-	pw2, err := promptPasswordFn("Confirm master password: ")
-	if err != nil {
-		return "", true, err
-	}
-	if pw1 != pw2 {
-		return "", true, fmt.Errorf("passwords do not match")
-	}
-	return pw1, true, nil
+	return pw, true, nil
 }
 
 // confirmKeychainStore prompts the user via TTY to confirm storing password in keychain.
 // Returns the user's answer (lowercased, trimmed) and whether a TTY was available.
 func confirmKeychainStore(prompt string) (string, bool) {
-	tty, err := openTTY()
+	in, out, closeFn, err := openTTYIOFn()
 	if err != nil {
 		return "", false
 	}
-	defer tty.Close()
+	defer closeFn()
 
-	fmt.Fprint(tty, prompt)
-	reader := bufio.NewReader(tty)
+	fmt.Fprint(out, prompt)
+	reader := bufio.NewReader(in)
 	answer, _ := reader.ReadString('\n')
 	answer = strings.TrimSpace(strings.ToLower(answer))
 	return answer, true

@@ -17,7 +17,6 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 	"golang.org/x/mod/semver"
-	"golang.org/x/term"
 )
 
 var password string
@@ -30,6 +29,9 @@ var Stdout io.Writer = os.Stdout
 
 // promptPasswordFn is a seam for testing password prompts.
 var promptPasswordFn = promptPassword
+
+// openTTYIOFn is a seam for testing TTY-backed prompts without a real terminal.
+var openTTYIOFn = openTTYIO
 
 // isStderrTTYFn is a seam for testing whether stderr is attached to a terminal.
 var isStderrTTYFn = func() bool {
@@ -242,29 +244,50 @@ func getPassword(prompt string, cfg store.Config) (string, error) {
 	return promptPasswordFn(prompt)
 }
 
-// promptPassword opens a TTY and reads a password from the user.
+// promptPassword opens a TTY and reads a password from the user using the
+// inline Bubble Tea secret prompt (falling back cleanly when not on a real TTY).
 func promptPassword(prompt string) (string, error) {
-	tty, err := openTTY()
-	if err != nil {
-		return "", fmt.Errorf("cannot open terminal for password prompt: %w", err)
-	}
-	defer tty.Close()
-
-	fmt.Fprint(tty, prompt)
-	pw, err := term.ReadPassword(int(tty.Fd()))
-	fmt.Fprintln(tty)
-	if err != nil {
-		return "", fmt.Errorf("reading password: %w", err)
-	}
-	return string(pw), nil
+	return promptSecretTUI(prompt, false)
 }
 
 // openTTY opens the terminal device directly, bypassing stdin.
+// On Unix it opens /dev/tty read-write so callers can write prompts and read
+// input from the same descriptor without hitting EBADF.
 func openTTY() (*os.File, error) {
 	if runtime.GOOS == "windows" {
 		return os.Open("CONIN$")
 	}
-	return os.Open("/dev/tty")
+	return os.OpenFile("/dev/tty", os.O_RDWR, 0)
+}
+
+// openTTYIO opens readable and writable terminal handles directly, bypassing
+// stdin and stdout. On Unix both handles share a single O_RDWR /dev/tty file
+// descriptor; on Windows CONIN$ and CONOUT$ are opened separately and closed
+// together by closeFn.
+func openTTYIO() (in, out *os.File, closeFn func(), err error) {
+	if runtime.GOOS == "windows" {
+		in, err = os.OpenFile("CONIN$", os.O_RDONLY, 0)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		out, err = os.OpenFile("CONOUT$", os.O_WRONLY, 0)
+		if err != nil {
+			_ = in.Close()
+			return nil, nil, nil, err
+		}
+		return in, out, func() {
+			_ = in.Close()
+			_ = out.Close()
+		}, nil
+	}
+
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return tty, tty, func() {
+		_ = tty.Close()
+	}, nil
 }
 
 const (
