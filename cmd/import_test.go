@@ -269,6 +269,37 @@ func TestImport_Picker_LostTerminalIsActionable(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--on-conflict") {
 		t.Fatalf("err = %v, want hint mentioning --on-conflict", err)
 	}
+	if strings.Contains(err.Error(), "--skip-empty") {
+		t.Fatalf("err = %v, want no --skip-empty hint without empty keys", err)
+	}
+}
+
+func TestImport_Picker_LostTerminalSuggestsSkipEmpty(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		extraArgs     []string
+		wantSkipEmpty bool
+	}{
+		{"without --skip-empty", nil, true},
+		{"with --skip-empty", []string{"--skip-empty"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setup(t)
+			initVault(t)
+			resetImportFlags(t)
+			withImportInteractive(t, true)
+			withImportPicker(t, func([]importKeyItem) ([]string, error) { return nil, ErrNonInteractive })
+
+			args := append([]string{"import", writeEnvFile(t, "A=1\nEMPTY=\n"), "--password", testPassword}, tc.extraArgs...)
+			_, _, err := execCmd(t, args...)
+			if err == nil || !strings.Contains(err.Error(), "--on-conflict") {
+				t.Fatalf("err = %v, want hint mentioning --on-conflict", err)
+			}
+			if got := strings.Contains(err.Error(), "--skip-empty"); got != tc.wantSkipEmpty {
+				t.Fatalf("err = %v, mentions --skip-empty = %v, want %v", err, got, tc.wantSkipEmpty)
+			}
+		})
+	}
 }
 
 func TestImport_ExplicitOnConflictSkipsPickerInTTY(t *testing.T) {

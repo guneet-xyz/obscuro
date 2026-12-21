@@ -128,7 +128,11 @@ func runImport(cmd *cobra.Command, args []string) error {
 				return nil
 			}
 			if errors.Is(err, ErrNonInteractive) {
-				return fmt.Errorf("cannot show the import key picker: no terminal available (pass --on-conflict=skip|overwrite to import without it)")
+				hint := "pass --on-conflict=skip|overwrite to import without it"
+				if len(emptyKeys) > 0 && !importSkipEmpty {
+					hint += ", and --skip-empty to skip keys with empty values"
+				}
+				return fmt.Errorf("cannot show the import key picker: no terminal available (%s)", hint)
 			}
 			return err
 		}
