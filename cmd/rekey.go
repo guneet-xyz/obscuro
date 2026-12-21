@@ -243,21 +243,17 @@ func resolveRekeyNewPassword(cmd *cobra.Command) (string, error) {
 		return envPw, nil
 	}
 
-	pw1, err := promptPasswordFn("Enter new master password: ")
+	pw, err := promptPasswordConfirmedTo(cmd.ErrOrStderr(), "Enter new master password: ", "Confirm new master password: ")
 	if err != nil {
+		if errors.Is(err, errPasswordEmpty) {
+			return "", fmt.Errorf("new password cannot be empty")
+		}
+		if errors.Is(err, errPasswordMismatch) {
+			return "", fmt.Errorf("new passwords do not match")
+		}
 		return "", err
 	}
-	if strings.TrimSpace(pw1) == "" {
-		return "", fmt.Errorf("new password cannot be empty")
-	}
-	pw2, err := promptPasswordFn("Confirm new master password: ")
-	if err != nil {
-		return "", err
-	}
-	if pw1 != pw2 {
-		return "", fmt.Errorf("new passwords do not match")
-	}
-	return pw1, nil
+	return pw, nil
 }
 
 // syncRekeyBackends updates any configured or present stored password backends
