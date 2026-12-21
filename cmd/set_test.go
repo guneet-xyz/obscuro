@@ -18,14 +18,7 @@ import (
 // Changed bits so tests never leak state across execCmd invocations.
 func resetAllSetFlags() {
 	resetSetFlags()
-	setGenerate = false
-	setBytes = defaultGenerateBytes
-	setFormat = defaultGenerateFormat
-	for _, name := range []string{"value", "value-file", "generate", "bytes", "format"} {
-		if f := setCmd.Flags().Lookup(name); f != nil {
-			f.Changed = false
-		}
-	}
+	resetSetFlagState(setCmd)
 }
 
 func execSet(t *testing.T, args ...string) (string, string, error) {
@@ -43,7 +36,7 @@ func TestSet_printsConfirmation_whenValueFlagSuppliesSecret(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set failed: %v", err)
 	}
-	if !strings.Contains(stderr, "Secret 'API_KEY' was set.") {
+	if !strings.Contains(stderr, "Created secret 'API_KEY'\n") {
 		t.Fatalf("expected set confirmation in stderr, got %q", stderr)
 	}
 }
@@ -60,7 +53,7 @@ func TestSet_printsEntryNotice_whenPromptingForSecret(t *testing.T) {
 	if !strings.Contains(stderr, "Enter the secret value for 'IKEY'.") {
 		t.Fatalf("expected interactive entry notice in stderr, got %q", stderr)
 	}
-	if !strings.Contains(stderr, "Secret 'IKEY' was set.") {
+	if !strings.Contains(stderr, "Created secret 'IKEY'\n") {
 		t.Fatalf("expected set confirmation in stderr, got %q", stderr)
 	}
 }
@@ -76,7 +69,7 @@ func TestSetGenerate_defaultBase64URL(t *testing.T) {
 	if stdout != "" {
 		t.Fatalf("expected empty stdout, got %q", stdout)
 	}
-	wantStderr := "Secret 'GEN_DEFAULT' was set.\n"
+	wantStderr := "Created secret 'GEN_DEFAULT'\n"
 	if stderr != wantStderr {
 		t.Fatalf("expected stderr %q, got %q", wantStderr, stderr)
 	}
@@ -250,7 +243,7 @@ func TestSetGenerate_formats(t *testing.T) {
 	setup(t)
 	initVault(t)
 
-	for _, tc := range tests {
+	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			args := []string{"set", "KEY", "--generate", "--format", tc.format, "--password", testPassword}
 			if tc.bytes != "" {
@@ -263,7 +256,10 @@ func TestSetGenerate_formats(t *testing.T) {
 			if stdout != "" {
 				t.Fatalf("expected empty stdout, got %q", stdout)
 			}
-			wantStderr := "Secret 'KEY' was set.\n"
+			wantStderr := "Created secret 'KEY'\n"
+			if i > 0 {
+				wantStderr = "Updated secret 'KEY'\n"
+			}
 			if stderr != wantStderr {
 				t.Fatalf("expected stderr %q, got %q", wantStderr, stderr)
 			}
@@ -315,7 +311,7 @@ func TestSetGenerate_namespaceSupport(t *testing.T) {
 	if stdout != "" {
 		t.Fatalf("expected empty stdout, got %q", stdout)
 	}
-	if stderr != "Secret 'NS_SECRET' was set.\n" {
+	if stderr != "Created secret 'NS_SECRET' in namespace 'staging'\n" {
 		t.Fatalf("unexpected stderr %q", stderr)
 	}
 
