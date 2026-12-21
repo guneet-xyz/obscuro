@@ -17,10 +17,10 @@ func TestParseImportData_table(t *testing.T) {
 		wantMap map[string]string // when wantErr is empty, result must equal this
 	}{
 		{name: "happy-path", content: "KEY=value\nANOTHER=secret\n", wantMap: map[string]string{"KEY": "value", "ANOTHER": "secret"}},
-		{name: "invalid-key-lower", content: "foo=bar\n", wantErr: []string{"invalid key names", "foo"}},
-		{name: "invalid-key-digit", content: "1FOO=bar\n", wantErr: []string{"invalid key names", "1FOO"}},
+		{name: "invalid-key-lower", content: "foo=bar\n", wantErr: []string{"invalid key names", "line 1"}},
+		{name: "invalid-key-digit", content: "A=1\n1FOO=bar\n", wantErr: []string{"invalid key names", "line 2"}},
 		{name: "empty-value-kept", content: "EMPTY=\nA=1\n", wantMap: map[string]string{"EMPTY": "", "A": "1"}},
-		{name: "sorted-bad-keys", content: "zzz=1\naaa=2\n", wantErr: []string{"aaa, zzz"}},
+		{name: "sorted-bad-lines", content: "zzz=1\nOK=1\n  export aaa = 2\nb.c: 3\n", wantErr: []string{"lines 1, 3, 4"}},
 		{name: "comments-blanks", content: "# comment\n\nA=1\n", wantMap: map[string]string{"A": "1"}},
 		{name: "quoted-value", content: "A=\"hello world\"\n", wantMap: map[string]string{"A": "hello world"}},
 		{name: "multiline-quoted", content: "A=\"l1\nl2\"\nB=2\n", wantMap: map[string]string{"A": "l1\nl2", "B": "2"}},

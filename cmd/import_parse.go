@@ -15,11 +15,6 @@ import (
 
 var importKeyRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-// importDisplayableKeyRe matches rejected key names that are safe to echo in
-// an error message. Anything else (whitespace, newlines, punctuation, empty)
-// may be a mangled value or a bare secret line, so it is counted but hidden.
-var importDisplayableKeyRe = regexp.MustCompile(`^[A-Za-z0-9_.]{1,128}$`)
-
 // importMaxInputBytes caps how much .env data import reads from a file or
 // stdin. It is a variable so tests can lower it.
 var importMaxInputBytes int64 = 10 << 20
@@ -95,34 +90,73 @@ func (e *importParseError) Error() string {
 func parseImportData(data []byte) (map[string]string, error) {
 	// godotenv normalizes CRLF itself; do the same so line numbers agree.
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	defer clear(data)
 
 	parsed, err := godotenv.UnmarshalBytes(data)
 	if err != nil {
 		return nil, fmt.Errorf("parsing .env input: %w", sanitizeDotenvError(data, err))
 	}
 
-	var badKeys []string
-	hidden := 0
+	// Rejected key names are never echoed: a stray secret line such as a
+	// base64 fragment ending in "=" or a token ending in ":" parses as a key
+	// name. Report line numbers instead.
+	var lines []int
+	unlocated := 0
 	for k := range parsed {
 		if importKeyRe.MatchString(k) {
 			continue
 		}
-		if importDisplayableKeyRe.MatchString(k) {
-			badKeys = append(badKeys, k)
+		if n := importKeyLine(data, k); n > 0 {
+			lines = append(lines, n)
 		} else {
-			hidden++
+			unlocated++
 		}
 	}
-	if len(badKeys) == 0 && hidden == 0 {
+	if len(lines) == 0 && unlocated == 0 {
 		return parsed, nil
 	}
 
-	sort.Strings(badKeys)
-	parts := append([]string(nil), badKeys...)
-	if hidden > 0 {
-		parts = append(parts, fmt.Sprintf("%d malformed (not shown; check for a missing '=')", hidden))
+	sort.Ints(lines)
+	var parts []string
+	if len(lines) > 0 {
+		nums := make([]string, len(lines))
+		for i, n := range lines {
+			nums[i] = strconv.Itoa(n)
+		}
+		label := "line "
+		if len(lines) > 1 {
+			label = "lines "
+		}
+		parts = append(parts, label+strings.Join(nums, ", "))
 	}
-	return nil, fmt.Errorf("invalid key names (must match [A-Z][A-Z0-9_]*): %s", strings.Join(parts, ", "))
+	if unlocated > 0 {
+		parts = append(parts, fmt.Sprintf("%d malformed (check for a missing '=')", unlocated))
+	}
+	return nil, fmt.Errorf("invalid key names (must match [A-Z][A-Z0-9_]*; names not shown in case a line holds a secret): %s", strings.Join(parts, "; "))
+}
+
+// importKeyLine returns the 1-based line on which key is declared, mirroring
+// godotenv's key-name scan (leading space, optional "export ", then the text
+// before the first '=' or ':'), or 0 if it cannot be found.
+func importKeyLine(data []byte, key string) int {
+	if key == "" {
+		return 0
+	}
+	const space = " \t\v\f\r"
+	for i, line := range bytes.Split(data, []byte("\n")) {
+		s := bytes.TrimLeft(line, space)
+		if rest, ok := bytes.CutPrefix(s, []byte("export")); ok && len(rest) > 0 && bytes.IndexByte([]byte(space), rest[0]) >= 0 {
+			s = bytes.TrimLeft(rest, space)
+		}
+		end := bytes.IndexAny(s, "=:")
+		if end < 0 {
+			continue
+		}
+		if strings.TrimRight(string(s[:end]), space) == key {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // emptyImportKeys returns the sorted keys whose values are empty.

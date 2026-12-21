@@ -628,7 +628,10 @@ func TestImport_SanitizedParseErrors(t *testing.T) {
 		{name: "bare secret last line", content: "OK=1\n" + sentinel + "\n", wantErr: "line 2: invalid character in key name"},
 		{name: "bare secret no newline", content: "OK=1\n" + sentinel, wantErr: "invalid key names"},
 		{name: "key with spaces", content: "MY KEY=" + sentinel + "\n", wantErr: "invalid key names"},
-		{name: "value with lowercase key", content: "lower=" + sentinel + "\n", wantErr: "lower"},
+		{name: "value with lowercase key", content: "lower=" + sentinel + "\n", wantErr: "invalid key names"},
+		{name: "secret line as key", content: "OK=1\n" + sentinel + "==\n", wantErr: "line 2"},
+		{name: "secret line as yaml key", content: "OK=1\n\n" + sentinel + ":\n", wantErr: "line 3"},
+		{name: "secret as exported key", content: "export " + sentinel + "=1\n", wantErr: "line 1"},
 	}
 	for _, tc := range cases {
 		for _, viaStdin := range []bool{false, true} {

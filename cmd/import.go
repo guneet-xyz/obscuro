@@ -79,6 +79,7 @@ func runImport(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	defer clear(data)
 	parsed, err := parseImportData(data)
 	if err != nil {
 		return err
@@ -147,6 +148,7 @@ func runImport(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	defer clear(key)
 
 	merged := make(map[string]string, len(existing)+len(plan.keys))
 	for k, v := range existing {
@@ -154,7 +156,9 @@ func runImport(cmd *cobra.Command, args []string) error {
 	}
 	var added, overwritten int
 	for _, k := range plan.keys {
-		enc, err := crypto.EncryptSecret(key, []byte(parsed[k]), namespace, k)
+		plaintext := []byte(parsed[k])
+		enc, err := crypto.EncryptSecret(key, plaintext, namespace, k)
+		clear(plaintext)
 		if err != nil {
 			return fmt.Errorf("encrypting %q: %w", k, err)
 		}
