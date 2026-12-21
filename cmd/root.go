@@ -263,14 +263,16 @@ func openTTY() (*os.File, error) {
 // openTTYIO opens readable and writable terminal handles directly, bypassing
 // stdin and stdout. On Unix both handles share a single O_RDWR /dev/tty file
 // descriptor; on Windows CONIN$ and CONOUT$ are opened separately and closed
-// together by closeFn.
+// together by closeFn. Both console handles are opened read-write because
+// GetConsoleMode/SetConsoleMode (used for TTY detection, raw mode, and VT
+// processing) require GENERIC_READ even on the output screen buffer.
 func openTTYIO() (in, out *os.File, closeFn func(), err error) {
 	if runtime.GOOS == "windows" {
-		in, err = os.OpenFile("CONIN$", os.O_RDONLY, 0)
+		in, err = os.OpenFile("CONIN$", os.O_RDWR, 0)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		out, err = os.OpenFile("CONOUT$", os.O_WRONLY, 0)
+		out, err = os.OpenFile("CONOUT$", os.O_RDWR, 0)
 		if err != nil {
 			_ = in.Close()
 			return nil, nil, nil, err
