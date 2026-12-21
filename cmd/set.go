@@ -230,7 +230,7 @@ func runSetSingle(cmd *cobra.Command, name string) error {
 		return fmt.Errorf("secret value cannot be empty")
 	}
 
-	if err := storeSecret(key, secrets, name, plaintext); err != nil {
+	if err := storeSecret(key, name, plaintext); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, setResultMessage(name, exists))
@@ -262,9 +262,15 @@ func promptSetValue(label string, interactive bool) ([]byte, error) {
 	return []byte(res.Value), nil
 }
 
-// storeSecret encrypts plaintext under (namespace, name) and saves it.
-func storeSecret(key []byte, secrets map[string]string, name string, plaintext []byte) error {
+// storeSecret encrypts plaintext under (namespace, name) and saves it. The
+// namespace is reloaded right before saving so secrets written by another
+// process while set waited for input are kept.
+func storeSecret(key []byte, name string, plaintext []byte) error {
 	encrypted, err := crypto.EncryptSecret(key, plaintext, namespace, name)
+	if err != nil {
+		return err
+	}
+	secrets, err := store.LoadNamespaceSecrets(namespace)
 	if err != nil {
 		return err
 	}

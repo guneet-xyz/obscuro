@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 func withSetInteractive(t *testing.T, interactive bool) {
@@ -853,5 +854,49 @@ func TestPromptKeyNameFallback(t *testing.T) {
 	}
 	if _, err := run(""); !errors.Is(err, ErrCancelled) {
 		t.Fatalf("EOF err = %v, want ErrCancelled", err)
+	}
+}
+
+// A secret saved by another process while set waits for input (value prompt,
+// editor, or interactive loop) must survive set's own save.
+func TestSet_keepsSecretsSavedWhilePrompting(t *testing.T) {
+	setup(t)
+	initVault(t)
+	withSetInteractive(t, true)
+
+	concurrent := func(name string) func() (secretPromptResult, error) {
+		return func() (secretPromptResult, error) {
+			secrets, err := store.LoadNamespaceSecrets(namespace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			secrets[name] = "v2:placeholder"
+			if err := store.SaveNamespaceSecrets(namespace, secrets); err != nil {
+				t.Fatal(err)
+			}
+			return secretPromptResult{Value: "mine"}, nil
+		}
+	}
+
+	withFakeSecretPrompt(t, concurrent("OTHER_SINGLE"), concurrent("OTHER_LOOP"))
+	if _, _, err := execSet(t, "set", "MINE", "--password", testPassword); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	withFakeKeyNames(t, "MINE_LOOP")
+	withFakeConfirm(t, confirmReply{yes: false})
+	withFakePassword(t, testPassword)
+	t.Setenv("OBSCURO_PASSWORD", "")
+	if _, _, err := execSet(t, "set"); err != nil {
+		t.Fatalf("interactive set: %v", err)
+	}
+
+	secrets, err := store.LoadNamespaceSecrets(namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"MINE", "OTHER_SINGLE", "MINE_LOOP", "OTHER_LOOP"} {
+		if _, ok := secrets[name]; !ok {
+			t.Fatalf("secret %s was lost; have %v", name, secrets)
+		}
 	}
 }

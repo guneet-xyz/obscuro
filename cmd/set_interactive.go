@@ -121,7 +121,7 @@ func setOneInteractive(key []byte, name string, record func(string, bool)) error
 		return nil
 	}
 
-	if err := storeSecret(key, secrets, name, plaintext); err != nil {
+	if err := storeSecret(key, name, plaintext); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, setResultMessage(name, exists))
