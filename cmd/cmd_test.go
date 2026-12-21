@@ -41,7 +41,9 @@ func setup(t *testing.T) {
 	password = ""
 	passwordFile = ""
 	namespace = store.DefaultNamespace
-	secretValue = ""
+	// set's flag vars and Changed bits survive across execCmd calls; RunE
+	// resets them on exit, but reset here too so a test never depends on it.
+	resetSetFlagState(setCmd)
 	onConflict = ""
 	injectStrict = false
 	upgradeSkipChecksum = false
@@ -1189,8 +1191,7 @@ func TestOfferKeychainConfirmFnSeam(t *testing.T) {
 
 // resetSetFlags clears set-command flag state that setup() does not reset.
 func resetSetFlags() {
-	secretValue = ""
-	secretValueFile = ""
+	resetSetFlagState(setCmd)
 }
 
 func TestSetValueFromFile(t *testing.T) {
@@ -2219,7 +2220,7 @@ func requireTTYOrSkip(t *testing.T) {
 	t.Helper()
 	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
-		t.Skipf("skipping: no controllable TTY available (%v); cmd/edit.go opens /dev/tty before invoking the editor and the plan forbids editing cmd/edit.go", err)
+		t.Skipf("skipping: no controllable TTY available (%v); this test exercises the real /dev/tty path that launchEditor opens before invoking the editor (use withFakeEditTTY to run edit flows without a TTY)", err)
 	}
 	_ = f.Close()
 }
