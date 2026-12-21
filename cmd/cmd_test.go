@@ -2284,8 +2284,12 @@ func TestEditSuccessUpdates(t *testing.T) {
 
 	writeFakeEditor(t, `printf 'newvalue' > "$1"`)
 
-	if _, _, err := execCmd(t, "edit", "KEY", "--password", testPassword); err != nil {
+	_, stderr, err := execCmd(t, "edit", "KEY", "--password", testPassword)
+	if err != nil {
 		t.Fatalf("edit failed: %v", err)
+	}
+	if !strings.Contains(stderr, "Updated secret 'KEY'") {
+		t.Fatalf("expected \"Updated secret 'KEY'\" in stderr, got: %q", stderr)
 	}
 
 	stdout, _, err := execCmd(t, "get", "KEY", "--password", testPassword)
