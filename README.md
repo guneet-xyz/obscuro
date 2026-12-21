@@ -175,7 +175,7 @@ OBSCURO_PASSWORD="$VAULT_PW" obscuro init
 
 ### `obscuro set KEY`
 
-Encrypts and stores a secret in `"v2:"` AAD format. Prompts interactively by default, reads from `--value` / `--value-file`, or generates a cryptographically random secret in-process with `--generate` (without printing plaintext):
+Encrypts and stores a secret in `"v2:"` AAD format. Prompts interactively by default, reads from `--value` / `--value-file`, composes the value in your editor with `--editor`, or generates a cryptographically random secret in-process with `--generate` (without printing plaintext):
 
 ```bash
 obscuro set API_KEY
@@ -185,7 +185,19 @@ obscuro set SESSION_SECRET --generate
 obscuro set DB_PASS -n production --generate --bytes 32 --format alphanumeric
 # Or supply non-interactively from files
 obscuro set API_KEY --password-file ./pw.txt --value-file ./secret.txt
+# Type or paste a multiline value (PEM key, JSON) inline, or write it in $VISUAL/$EDITOR
+obscuro set TLS_KEY -m
+obscuro set TLS_KEY -e
 ```
+
+The value prompt is masked. Press `Ctrl+R` to show or hide what you typed, `Ctrl+G` to generate a random value instead (same defaults as `--generate`), or `Ctrl+E` to switch to multiline entry. Pasting text with line breaks switches to multiline automatically, so multi-line credentials are kept intact. In multiline mode, `Enter` adds a line and `Ctrl+S` or `Ctrl+D` saves. Tabs and other control characters are stored exactly as typed or pasted.
+
+- **Overwrites:** if `KEY` already exists and `set` runs in a terminal, you're asked before it's replaced. Pass `-f` / `--force` to overwrite without asking, or `--no-overwrite` to fail instead. Without a terminal (scripts, CI), an existing `KEY` is overwritten as before.
+- **`--value-file`** trims exactly one trailing newline (`\n` or `\r\n`), so files written by `echo` or an editor round-trip cleanly. Add `--raw` to store the file's bytes verbatim. `--value ""` stores an empty value.
+- **`-e` / `--editor`** opens the current value (or an empty file for a new `KEY`) in your editor, the same way as [`obscuro edit`](#obscuro-edit-key). Saving it unchanged is a no-op.
+- `set` prints `Created secret 'KEY'` or `Updated secret 'KEY'` to stderr (with ` in namespace 'NAME'` outside `default`). It never prints the value.
+
+Run `obscuro set` with no `KEY` in a terminal to add several secrets in one session: you unlock the vault once, then enter a name and a value for each secret (with the same overwrite check and prompt shortcuts). Each secret is saved as soon as you enter it. Press `Esc` at the name prompt to finish; a summary lists the names that were created or updated.
 
 ### `obscuro get KEY`
 
@@ -197,10 +209,12 @@ obscuro get API_KEY --password mypass
 
 ### `obscuro edit KEY`
 
-Opens an existing secret in your default editor (`$EDITOR`, falling back to `vi`). The decrypted value is written to a temporary file with `0600` permissions, the editor is launched against that file, and the result is re-encrypted on save. If the value is unchanged the vault is not rewritten.
+Opens an existing secret in your editor: `$VISUAL`, then `$EDITOR`, falling back to `vi`. Editor commands can include arguments, quoted like a shell command (for example `EDITOR="code --wait"`). The decrypted value is written to a temporary file with `0600` permissions inside a private directory, the editor is launched against that file, and the result is re-encrypted on save. If the value is unchanged the vault is not rewritten. If you interrupt `edit` with `Ctrl+C`, the change is discarded and the temporary file is still wiped.
 
 ```bash
 obscuro edit API_KEY
+EDITOR="code --wait" obscuro edit API_KEY
+# Updated secret 'API_KEY'
 ```
 
 > **Security note:** The decrypted value is written to a temporary file while the editor is open. Editor swap, undo, or backup files (`.swp`, `~`, etc.) may create additional copies on disk. The temp file is deleted when the command exits and is created with restrictive permissions, but this is a defense-in-depth measure, not a forensic guarantee. Avoid editing secrets on shared or untrusted hosts.
@@ -279,36 +293,36 @@ Obscuro itself does not write decrypted values to disk.
 
 ### `obscuro import`
 
-Bulk-imports secrets from a `.env` file into the vault.
+Bulk-imports secrets from a `.env` file into the vault. Pass `-` to read the `.env` data from stdin.
 
 ```bash
 obscuro import FILE
+some-tool export-env | obscuro import -
 ```
 
-Parses `FILE`, counts how many keys are new versus already present in the vault, and prints:
+Obscuro reads and validates the whole input before asking for the master password, so a malformed file never costs an unlock. Parse errors report only a line number, never the value. Keys must match `[A-Z][A-Z0-9_]*` (the same rule as `inject` placeholders). Input is limited to 10 MiB. It then prints:
 
 ```text
 Found N new secrets and M pre-existing secrets in FILE.
 ```
 
-When at least one key already exists, an interactive picker offers three options:
+In a terminal, a key picker lists every key name (never the values) with a badge:
 
-- **Import new secrets only** (leaves pre-existing values untouched)
-- **Import new and overwrite existing**
-- **Cancel**
+- **`[new]`**: not in the vault yet; selected by default.
+- **`[overwrite]`**: already in the vault; not selected by default, so existing values stay untouched unless you pick them.
+- **`[empty]`**: the value is empty; shown but can't be selected (empty values are never imported).
 
-When no pre-existing keys are found, the picker collapses to two options:
+Use `↑`/`↓` to move, `Space` to toggle a key, `a` to select all or none, `Enter` to import, and `Esc` to cancel without changes. The picker and the password prompt use the terminal even when the `.env` data is piped on stdin.
 
-- **Import N new secret(s)**
-- **Cancel**
-
-After the selection runs, it prints:
+After the import, it prints:
 
 ```text
-Import complete: X added, Y overwritten, Z skipped.
+Import complete: X added, Y overwritten, Z skipped (existing), W skipped (empty).
 ```
 
-For non-interactive/CI use, pass `--on-conflict` to skip the picker:
+with `, V not selected` added when you left new keys unselected.
+
+Passing `--on-conflict` skips the picker and imports every key using that policy. Non-interactive runs (CI, piped stdin with no terminal) always use it:
 
 | Value | Behavior |
 |-------|----------|
@@ -316,7 +330,7 @@ For non-interactive/CI use, pass `--on-conflict` to skip the picker:
 | `skip` | Import only new keys, silently skip pre-existing |
 | `overwrite` | Import all keys, overwriting pre-existing values |
 
-Keys must match `[A-Z][A-Z0-9_]*` (the same rule as `inject` placeholders). Empty values are rejected.
+Without a picker, keys with empty values make the import fail; pass `--skip-empty` to skip them instead. In the picker, `--skip-empty` hides them.
 
 ```bash
 cat secrets.env
@@ -325,17 +339,18 @@ cat secrets.env
 
 obscuro import secrets.env
 # Found 2 new secrets and 0 pre-existing secrets in secrets.env.
-# Import 2 new secret(s)
-# Cancel
-# ↑/↓ or k/j: navigate • enter: select • q/esc: cancel
+# Select keys to import (2 of 2 selected)
+# › [x] API_KEY [new]
+#   [x] DB_PASS [new]
+# ↑/↓ move • space toggle • a all/none • enter confirm • esc cancel
 ```
 
 In CI, resolve the password via `OBSCURO_PASSWORD` and pick a conflict strategy up front:
 
 ```bash
-OBSCURO_PASSWORD=mypassword obscuro import secrets.env --on-conflict=skip
+OBSCURO_PASSWORD=mypassword obscuro import secrets.env --on-conflict=skip --skip-empty
 # Found 2 new secrets and 0 pre-existing secrets in secrets.env.
-# Import complete: 2 added, 0 overwritten, 0 skipped.
+# Import complete: 2 added, 0 overwritten, 0 skipped (existing), 0 skipped (empty).
 ```
 
 ### `obscuro migrate`
@@ -422,17 +437,22 @@ Dynamic completions are completely passwordless (never prompt or decrypt) and co
 | `--password` | `-p` | All commands | Master password (skips interactive prompt) |
 | `--password-file` | | All commands | Read master password from file (use `-` for stdin) |
 | `--namespace` | `-n` | Secret commands & `migrate` | Select a secret namespace (default: `default`) |
-| `--value` | | `set` | Secret value (skips interactive prompt) |
-| `--value-file` | | `set` | Read secret value from file (use `-` for stdin) |
+| `--value` | | `set` | Secret value (skips interactive prompt); `--value ""` stores an empty value |
+| `--value-file` | | `set` | Read secret value from file (use `-` for stdin); trims one trailing newline |
+| `--raw` | | `set` | With `--value-file`, store the file's bytes verbatim |
+| `--multiline` | `-m` | `set` | Type or paste a multiline value inline |
+| `--editor` | `-e` | `set` | Compose the value in `$VISUAL` / `$EDITOR` |
+| `--no-overwrite` | | `set` | Fail if `KEY` already exists |
 | `--generate` | | `set` | Generate a cryptographically random secret in-process (zero plaintext output) |
 | `--bytes` | | `set` | Entropy in bytes for `--generate` (`1`–`4096`, default `32`) |
 | `--format` | | `set` | Encoding for `--generate`: `base64url`, `base64`, `hex`, `alphanumeric` |
 | `--to-namespace` | | `mv` | Destination namespace for cross-namespace moves |
-| `--force` | `-f` | `mv`, `namespace delete` | Overwrite existing destination key or delete non-empty namespace |
+| `--force` | `-f` | `set`, `mv`, `namespace delete` | Overwrite an existing key without asking, or delete a non-empty namespace |
 | `--check` | | `inject` | Passwordless placeholder validation without decryption or stdout output |
 | `--strict` | | `inject` | Fail on unresolved `__KEY__` placeholders (`OBSCURO_INJECT_STRICT=1`) |
 | `--no-override` | | `run` | Keep existing inherited environment variables over matching vault secrets |
-| `--on-conflict` | | `import` | Non-interactive conflict strategy: `fail` (default), `skip`, or `overwrite` |
+| `--on-conflict` | | `import` | Conflict strategy that skips the picker: `fail` (default), `skip`, or `overwrite` |
+| `--skip-empty` | | `import` | Skip keys with empty values instead of failing |
 | `--json` | | `list`, `namespace list`, `auth status`, `migrate` | Emit machine-readable JSON output to stdout |
 | `--dry-run` | | `migrate` | Inspect vault format without decrypting, prompting, or writing files |
 | `--exit-code` | | `migrate` | Exit with status `2` when legacy `v1` entries remain |
@@ -456,7 +476,7 @@ The master password is resolved in this order:
    - `file` — managed mode `0600` password file (`${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` on Unix/macOS, `%APPDATA%\obscuro\vaults\<hash>.pw` on Windows)
    - `none` / unset — skipped
 4. `OBSCURO_PASSWORD` environment variable
-5. Interactive terminal prompt
+5. Interactive terminal prompt (masked; `Ctrl+R` shows or hides what you typed)
 
 During interactive `obscuro init`, you'll be asked to store the password via the backend selector (`keychain` or managed `file`). Once stored, all subsequent commands (including `inject` as a Helm post-renderer) authenticate automatically with no flags, env vars, or prompts needed.
 
