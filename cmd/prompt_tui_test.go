@@ -3,12 +3,14 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func sendKey(m secretPromptModel, msg tea.KeyMsg) (secretPromptModel, tea.Cmd) {
@@ -51,7 +53,7 @@ func TestPromptSecretModel_TypingMasksAndUpdatesCharCount(t *testing.T) {
 	// Cursor editing: left arrow + backspace removes 's' before '!'.
 	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyLeft})
 	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyBackspace})
-	if got := m.input.Value(); got != "s3cr3t-pas!" {
+	if got := string(m.buf); got != "s3cr3t-pas!" {
 		t.Fatalf("after left+backspace got %q, want %q", got, "s3cr3t-pas!")
 	}
 	if !strings.Contains(m.View(), "11 chars") {
@@ -231,7 +233,7 @@ func TestPromptSecretModel_SingleLinePasteStripsTrailingCRLF(t *testing.T) {
 	if m.submitted {
 		t.Fatal("trailing newline on paste must not auto-submit or leak")
 	}
-	if got := m.input.Value(); got != "pasted-master-pw" {
+	if got := string(m.buf); got != "pasted-master-pw" {
 		t.Fatalf("input value = %q, want %q", got, "pasted-master-pw")
 	}
 
@@ -418,4 +420,286 @@ func TestPromptConfirmYN_NonTTYFallbackAndModel(t *testing.T) {
 			t.Fatalf("prompt written = %q, want %q", string(outBytes), "Store password? [Y/n] ")
 		}
 	})
+}
+
+func pasteRunes(m secretPromptModel, s string) secretPromptModel {
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s), Paste: true})
+	return m
+}
+
+func viewLines(view string) int {
+	return strings.Count(view, "\n")
+}
+
+func TestPromptSecretModel_TabsAndControlCharsAreVerbatim(t *testing.T) {
+	cases := []struct {
+		name           string
+		allowMultiline bool
+		submit         tea.KeyType
+		build          func(m secretPromptModel) secretPromptModel
+		want           string
+	}{
+		{
+			name: "single-line paste a\\tb (master password prompt)", submit: tea.KeyEnter,
+			build: func(m secretPromptModel) secretPromptModel { return pasteRunes(m, "a\tb") },
+			want:  "a\tb",
+		},
+		{
+			name: "single-line paste a\\tb (secret prompt)", allowMultiline: true, submit: tea.KeyEnter,
+			build: func(m secretPromptModel) secretPromptModel { return pasteRunes(m, "a\tb") },
+			want:  "a\tb",
+		},
+		{
+			name: "typed Tab key in password", submit: tea.KeyEnter,
+			build: func(m secretPromptModel) secretPromptModel {
+				m = typeRunes(m, "pa")
+				m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyTab})
+				return typeRunes(m, "ss")
+			},
+			want: "pa\tss",
+		},
+		{
+			name: "single-line paste keeps C0, DEL and C1 controls", submit: tea.KeyEnter,
+			build: func(m secretPromptModel) secretPromptModel { return pasteRunes(m, "a\x01b\x1bc\x7fd\u0085e\x00f") },
+			want:  "a\x01b\x1bc\x7fd\u0085e\x00f",
+		},
+		{
+			name: "multiline paste with tabs", allowMultiline: true, submit: tea.KeyCtrlS,
+			build: func(m secretPromptModel) secretPromptModel {
+				return pasteRunes(m, "name\tvalue\n\tindented:\t1\n\t\tdeeper\n")
+			},
+			want: "name\tvalue\n\tindented:\t1\n\t\tdeeper\n",
+		},
+		{
+			name: "issue #95 repro", allowMultiline: true, submit: tea.KeyCtrlS,
+			build: func(m secretPromptModel) secretPromptModel { return pasteRunes(m, "a\tb\nc\x01d\r\ne\n") },
+			want:  "a\tb\nc\x01d\ne\n",
+		},
+		{
+			name: "PEM with CRLF line endings", allowMultiline: true, submit: tea.KeyCtrlD,
+			build: func(m secretPromptModel) secretPromptModel {
+				return pasteRunes(m, "-----BEGIN CERTIFICATE-----\r\nMIIB\tIjAN+/==\r\n-----END CERTIFICATE-----\r\n")
+			},
+			// Line endings are normalized to \n (terminals deliver pasted
+			// newlines as \r); every other byte is kept.
+			want: "-----BEGIN CERTIFICATE-----\nMIIB\tIjAN+/==\n-----END CERTIFICATE-----\n",
+		},
+		{
+			name: "multiline typed tab and enter", allowMultiline: true, submit: tea.KeyCtrlS,
+			build: func(m secretPromptModel) secretPromptModel {
+				m = pasteRunes(m, "k:\n")
+				m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyTab})
+				m = typeRunes(m, "v")
+				m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyEnter})
+				return typeRunes(m, "z")
+			},
+			want: "k:\n\tv\nz",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newSecretPromptModel("Label:", tc.allowMultiline)
+			m = tc.build(m)
+			m, cmd := sendKey(m, tea.KeyMsg{Type: tc.submit})
+			if !m.submitted || cmd == nil {
+				t.Fatalf("not submitted (multiline=%v)", m.multiline)
+			}
+			if m.value != tc.want {
+				t.Fatalf("value = %q, want %q", m.value, tc.want)
+			}
+			if v := m.View(); strings.ContainsAny(v, "\t\x01\x1b\x7f") || strings.Contains(v, tc.want) {
+				t.Fatalf("final View() leaked value or raw control bytes: %q", v)
+			}
+		})
+	}
+}
+
+func TestPromptSecretModel_RevealedViewShowsControlPictures(t *testing.T) {
+	for _, multiline := range []bool{false, true} {
+		m := newSecretPromptModelWithOptions("Label:", secretPromptOptions{StartMultiline: multiline})
+		m = pasteRunes(m, "a\tb\x01c")
+		m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlR})
+		v := m.View()
+		if !strings.Contains(v, "a␉b␁c") {
+			t.Fatalf("multiline=%v: revealed View() should render control pictures, got %q", multiline, v)
+		}
+		if strings.ContainsAny(v, "\t\x01") {
+			t.Fatalf("multiline=%v: revealed View() wrote raw control bytes: %q", multiline, v)
+		}
+		if string(m.buf) != "a\tb\x01c" {
+			t.Fatalf("buffer changed by rendering: %q", string(m.buf))
+		}
+	}
+}
+
+func TestPromptSecretModel_StartMultilineEntry(t *testing.T) {
+	m := newSecretPromptModelWithOptions("Enter secret value:", secretPromptOptions{StartMultiline: true})
+	if !m.multiline {
+		t.Fatal("StartMultiline must begin in multiline mode")
+	}
+	if v := m.View(); !strings.Contains(v, "0 lines, 0 chars") || !strings.Contains(v, "ctrl+s/ctrl+d save") {
+		t.Fatalf("initial multiline View() = %q", v)
+	}
+	m = typeRunes(m, "line one")
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = typeRunes(m, "two")
+	if v := m.View(); strings.Contains(v, "line one") || !strings.Contains(v, "2 lines, 12 chars") {
+		t.Fatalf("masked multiline View() = %q", v)
+	}
+	// Cursor editing across lines: up to line 1, end, append.
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlE})
+	m = typeRunes(m, "!")
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyBackspace})
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlD})
+	if m.value != "line one!\ntw" {
+		t.Fatalf("value = %q", m.value)
+	}
+	if v := m.View(); !strings.Contains(v, "(2 lines, 12 chars)") || strings.Contains(v, "line one") {
+		t.Fatalf("final View() = %q", v)
+	}
+}
+
+func TestPromptSecretModel_CtrlESwitchesToMultiline(t *testing.T) {
+	m := newSecretPromptModelWithOptions("Value:", secretPromptOptions{AllowSwitchMultiline: true, AllowGenerate: true})
+	if v := m.View(); !strings.Contains(v, "enter submit • ctrl+e multiline • ctrl+g generate • ctrl+r show/hide • esc/ctrl+c cancel") {
+		t.Fatalf("help line missing shortcuts: %q", v)
+	}
+	m = typeRunes(m, "abc")
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlE})
+	if !m.multiline {
+		t.Fatal("ctrl+e should switch to multiline")
+	}
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.submitted {
+		t.Fatal("enter must insert a newline in multiline mode")
+	}
+	m = typeRunes(m, "d")
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlS})
+	if m.value != "abc\nd" {
+		t.Fatalf("value = %q", m.value)
+	}
+
+	// Without the option, ctrl+e only moves to the end of the line.
+	p := newSecretPromptModel("Enter master password: ", false)
+	p = typeRunes(p, "ac")
+	p, _ = sendKey(p, tea.KeyMsg{Type: tea.KeyHome})
+	p, _ = sendKey(p, tea.KeyMsg{Type: tea.KeyCtrlE})
+	p = typeRunes(p, "!")
+	if p.multiline || string(p.buf) != "ac!" {
+		t.Fatalf("multiline=%v buf=%q", p.multiline, string(p.buf))
+	}
+}
+
+func TestPromptSecretModel_CtrlGGenerate(t *testing.T) {
+	m := newSecretPromptModelWithOptions("Value:", secretPromptOptions{AllowGenerate: true})
+	m = typeRunes(m, "typed")
+	m, cmd := sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlG})
+	if !m.submitted || !m.generate || cmd == nil {
+		t.Fatalf("submitted=%v generate=%v", m.submitted, m.generate)
+	}
+	if v := m.View(); !strings.Contains(v, "(generated)") || strings.Contains(v, "typed") {
+		t.Fatalf("View() = %q", v)
+	}
+
+	p := newSecretPromptModel("Enter master password: ", false)
+	p, cmd = sendKey(p, tea.KeyMsg{Type: tea.KeyCtrlG})
+	if p.submitted || p.generate || cmd != nil {
+		t.Fatal("ctrl+g must be ignored when generation is not allowed")
+	}
+}
+
+func TestPromptSecretModel_RevealedHeightCappedToTerminal(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 50; i++ {
+		lines = append(lines, fmt.Sprintf("secret-line-%02d", i))
+	}
+	pem := strings.Join(lines, "\n")
+
+	for _, height := range []int{24, 10, 4, 2} {
+		t.Run(fmt.Sprintf("height=%d", height), func(t *testing.T) {
+			m := newSecretPromptModel("Enter secret value:", true)
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+			m = updated.(secretPromptModel)
+			m = pasteRunes(m, pem)
+			m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlR})
+
+			v := m.View()
+			if got := viewLines(v); got > max(height, 3) {
+				t.Fatalf("revealed View() has %d lines, terminal height %d:\n%s", got, height, v)
+			}
+			if got := viewLines(v); height >= 4 && got > height-1 {
+				t.Fatalf("revealed View() has %d lines, want <= %d to leave the cursor row", got, height-1)
+			}
+			if !strings.Contains(v, "secret-line-50") {
+				t.Fatalf("cursor line must be visible:\n%s", v)
+			}
+			if strings.Contains(v, "secret-line-01") {
+				t.Fatalf("first line should be scrolled out of the capped area:\n%s", v)
+			}
+			if !strings.Contains(v, "of 50") {
+				t.Fatalf("footer should show the visible row range:\n%s", v)
+			}
+
+			// Scroll back to the top with the cursor.
+			for i := 0; i < 49; i++ {
+				m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyUp})
+			}
+			v = m.View()
+			if !strings.Contains(v, "secret-line-01") || strings.Contains(v, "secret-line-50") {
+				t.Fatalf("after scrolling up:\n%s", v)
+			}
+
+			m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlS})
+			final := m.View()
+			if strings.Contains(final, "secret-line") || viewLines(final) != 1 {
+				t.Fatalf("final View() must be a masked one-line summary:\n%s", final)
+			}
+			if m.value != pem {
+				t.Fatal("value changed")
+			}
+		})
+	}
+}
+
+func TestPromptSecretModel_RevealedSoftWrapsLongLines(t *testing.T) {
+	m := newSecretPromptModelWithOptions("V:", secretPromptOptions{StartMultiline: true})
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
+	m = updated.(secretPromptModel)
+	long := strings.Repeat("x", 100)
+	m = pasteRunes(m, long)
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlR})
+	for _, line := range strings.Split(strings.TrimRight(m.View(), "\n"), "\n")[1:] {
+		if strings.HasPrefix(line, "[") {
+			continue
+		}
+		if w := lipgloss.Width(line); w > 30 {
+			t.Fatalf("row %q is %d cells wide, terminal is 30", line, w)
+		}
+	}
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyCtrlS})
+	if m.value != long {
+		t.Fatal("soft wrap must not change the value")
+	}
+}
+
+func TestPromptSecretModel_CopyOnWriteBuffer(t *testing.T) {
+	m := newSecretPromptModel("P:", false)
+	m = typeRunes(m, "abc")
+	before := m
+	m, _ = sendKey(m, tea.KeyMsg{Type: tea.KeyLeft})
+	m = typeRunes(m, "X")
+	if string(before.buf) != "abc" || string(m.buf) != "abXc" {
+		t.Fatalf("before=%q after=%q", string(before.buf), string(m.buf))
+	}
+}
+
+func TestConfirmPromptModel_ViewShowsEnterDefault(t *testing.T) {
+	if v := newConfirmPromptModel("Overwrite existing secret 'K'?", false).View(); !strings.Contains(v, "enter = no") {
+		t.Fatalf("defaultYes=false view = %q", v)
+	}
+	if v := newConfirmPromptModel("Store password?", true).View(); !strings.Contains(v, "enter = yes") {
+		t.Fatalf("defaultYes=true view = %q", v)
+	}
 }
