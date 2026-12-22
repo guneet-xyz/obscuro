@@ -140,6 +140,15 @@ figure.shiki pre {
 }
 
 /*
+ * Fumadocs keeps blank lines open with `.line:empty`, but Shiki renders blank
+ * lines of plain-text blocks as `<span class="line"><span></span></span>`,
+ * which is not :empty and would collapse.
+ */
+figure.shiki .line:has(> span:only-child:empty) {
+  height: 1lh;
+}
+
+/*
  * Without a title bar, Fumadocs floats the copy button over the top-right of
  * the code. Reserve a gutter so long lines scroll beneath the button's column
  * instead of running under it.

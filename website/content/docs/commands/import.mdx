@@ -88,13 +88,15 @@ Select keys to import (3 of 4 selected)
 - `[empty]` keys have an empty value and are **locked off**. `--skip-empty`
   hides them from the list.
 
-| Key                    | Action                                |
-| ---------------------- | ------------------------------------- |
-| `↑` / `↓` (`k` / `j`)  | Move                                  |
-| `Space` (`x`)          | Toggle the current key                |
-| `a`                    | Select all, or none if all are ticked |
-| `Enter`                | Confirm                               |
-| `Esc` / `q` / `Ctrl+C` | Cancel                                |
+| Key                        | Action                                |
+| -------------------------- | ------------------------------------- |
+| `↑` / `↓` (`k` / `j`)      | Move                                  |
+| `PgUp` / `PgDn`            | Move one page                         |
+| `Home` / `End` (`g` / `G`) | Jump to the first or last key         |
+| `Space` (`x`)              | Toggle the current key                |
+| `a`                        | Select all, or none if all are ticked |
+| `Enter`                    | Confirm                               |
+| `Esc` / `q` / `Ctrl+C`     | Cancel                                |
 
 Cancelling prints `Import cancelled. No changes made.` and exits `0`. The
 password is requested only after you confirm a non-empty selection.

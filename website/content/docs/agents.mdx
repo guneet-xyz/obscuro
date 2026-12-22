@@ -201,7 +201,7 @@ obscuro set STRIPE_API_KEY -n my-app
 ```
 
 To add several at once, they can run `obscuro set -n my-app` with no key: it
-asks for the password once, then loops through names and masked values.
+unlocks the vault once, then loops through names and masked values.
 
 **Existing plaintext `.env` files**: import them without reading them, then ask
 the user before deleting the plaintext file.
@@ -217,8 +217,8 @@ the conflicting names. Add `--skip-empty` if the file has blank entries such as
 `KEY=`, which are never imported. Use `-` as the file to read `.env` data from a
 pipe without writing it to disk. The input is validated before any password is
 used, errors cite line numbers only, and the summary
-(`Import complete: N added, N overwritten, N skipped (existing), N skipped (empty).`)
-lists counts, never values.
+(`Import complete: N added, N overwritten, N skipped (existing), N skipped (empty)`,
+plus ` in namespace "NAME"` outside `default`) lists counts, never values.
 
 **Legacy v1 vaults**: audit format status without a password using
 `obscuro migrate --dry-run --json` (or `obscuro migrate -n <name> --dry-run --json`
