@@ -469,7 +469,7 @@ var editCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Fprintf(os.Stderr, "Secret '%s' updated.\n", name)
+		fmt.Fprintln(os.Stderr, setResultMessage(name, true))
 		return nil
 	},
 }

@@ -658,6 +658,47 @@ func TestEditReadOnlyTTYFailsMockEditorWrite(t *testing.T) {
 	}
 }
 
+// TestEditUpdatedMessageMatchesSet checks that edit reports a saved change
+// with the same wording as set, including the namespace outside default.
+func TestEditUpdatedMessageMatchesSet(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script test skipped on Windows")
+	}
+
+	for _, tc := range []struct {
+		name string
+		ns   []string
+		want string
+	}{
+		{"default namespace", nil, "Updated secret 'MSG_KEY'\n"},
+		{"named namespace", []string{"-n", "staging"}, "Updated secret 'MSG_KEY' in namespace 'staging'\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setup(t)
+			initVault(t)
+			withFakeEditTTY(t)
+
+			setArgs := append([]string{"set", "MSG_KEY", "--password", testPassword, "--value", "before"}, tc.ns...)
+			if _, _, err := execCmd(t, setArgs...); err != nil {
+				t.Fatalf("set MSG_KEY: %v", err)
+			}
+			writeFakeEditor(t, `printf 'after' > "$1"`)
+
+			editArgs := append([]string{"edit", "MSG_KEY", "--password", testPassword}, tc.ns...)
+			_, stderr, err := execCmd(t, editArgs...)
+			if err != nil {
+				t.Fatalf("edit MSG_KEY: %v", err)
+			}
+			if stderr != tc.want {
+				t.Fatalf("edit stderr = %q, want %q", stderr, tc.want)
+			}
+			if strings.Contains(stderr, "after") {
+				t.Fatalf("edit stderr leaked the value: %q", stderr)
+			}
+		})
+	}
+}
+
 func TestEditNewlineFidelityEndToEnd(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell script test skipped on Windows")
