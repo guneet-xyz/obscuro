@@ -79,18 +79,25 @@ helm upgrade --install myapp ./chart --post-renderer obscuro \
 
 ## Secret Provisioning & Lifecycle (Zero Plaintext Exposure)
 
-- **Generate random secrets in-process** (preferred over external generators; prints zero plaintext):
+- **Be explicit about overwrites with `obscuro set`** (`--no-overwrite` and `--raw` need `v1.18.0+`; check `obscuro version`). In a non-TTY agent shell, `set` overwrites an existing key **silently** (the confirmation prompt only appears in a terminal), so always state your intent:
+  - Creating a new secret: pass `--no-overwrite`. If the key already exists, it fails before authentication or any value is read, and nothing changes.
+  - Replacing a secret: pass `--force` / `-f`, but **only** when the user explicitly asked to rotate or replace that secret.
+  - `set` reports `Created secret 'KEY'` or `Updated secret 'KEY'` (plus ` in namespace '<ns>'` outside `default`) on **stderr**, never the value. Stdout stays empty.
+
+- **Generate random secrets in-process** (preferred, because the value never enters your context or the transcript):
   ```sh
-  obscuro set SESSION_SECRET -n <ns> --generate --format base64url
-  obscuro set SIGNING_KEY -n <ns> --generate --bytes 64 --format hex
-  obscuro set DB_PASSWORD -n <ns> --generate --bytes 32 --format alphanumeric
+  obscuro set SESSION_SECRET -n <ns> --generate --format base64url --no-overwrite
+  obscuro set SIGNING_KEY -n <ns> --generate --bytes 64 --format hex --no-overwrite
+  obscuro set DB_PASSWORD -n <ns> --generate --bytes 32 --format alphanumeric --force  # user asked to rotate
   ```
   Formats: `base64url` (default), `base64`, `hex`, `alphanumeric`. Entropy: `--bytes 1..4096` (default `32`).
 
-- **Pipe a specialized external generator** without displaying output:
+- **Pipe a specialized external generator or read a file** without displaying output:
   ```sh
-  <custom-generator> | obscuro set KEY -n <ns> --value-file -
+  <custom-generator> | obscuro set KEY -n <ns> --value-file - --no-overwrite
+  obscuro set TLS_KEY -n <ns> --value-file ./key.pem --raw --no-overwrite
   ```
+  `--value-file` trims exactly one trailing newline (`\n` or `\r\n`). Add `--raw` to store the bytes verbatim (for example, when a trailing newline is significant).
 
 - **Rename or move secrets across namespaces** (never edit `.obscuro/*.json` manually — `"v2:"` GCM AAD binds `(namespace, key)`):
   ```sh
@@ -99,13 +106,18 @@ helm upgrade --install myapp ./chart --post-renderer obscuro \
   # Add --force / -f only when intentionally overwriting an existing destination key
   ```
 
-- **Bulk-import a `.env` file** without reading it:
+- **Bulk-import a `.env` file** without reading it (`import -` and `--skip-empty` need `v1.18.0+`). Always pass `--on-conflict` explicitly, which imports every key under that policy and never opens the interactive key picker:
   ```sh
-  obscuro import .env -n <ns> --on-conflict=fail       # default non-interactive; refuses overwrites
+  obscuro import .env -n <ns> --on-conflict=fail       # refuses if any key already exists
   obscuro import .env -n <ns> --on-conflict=skip       # add new keys only
-  obscuro import .env -n <ns> --on-conflict=overwrite  # replace existing keys
+  obscuro import .env -n <ns> --on-conflict=overwrite  # replace existing keys (only with user approval)
+  obscuro import .env -n <ns> --on-conflict=skip --skip-empty  # skip KEY= lines instead of failing
+  some-tool export-env | obscuro import - -n <ns> --on-conflict=skip  # read .env data from stdin
   ```
-  Ask the user before deleting the plaintext `.env` file.
+  - Empty values are never imported. Add `--skip-empty` when the input may contain them; otherwise the import fails.
+  - With `import -`, stdin carries the `.env` data, so `--password-file -` is rejected. Use a stored backend, a `--password-file` path, or `OBSCURO_PASSWORD`.
+  - The input is validated before authentication. Parse errors and invalid key names are reported by line number only; values and raw lines are never echoed.
+  - Ask the user before deleting the plaintext `.env` file.
 
 - **Delete a named namespace** (requires explicit approval + authentication; `default` cannot be deleted):
   ```sh
@@ -123,6 +135,18 @@ helm upgrade --install myapp ./chart --post-renderer obscuro \
   ```sh
   obscuro rekey --password-file /path/to/old.pw --new-password-file /path/to/new.pw
   ```
+
+## Interactive-Only Features (Leave to the User)
+
+These need a human at a TTY, and some reveal or ask for plaintext. Do not run them; tell the user to run the command in their own terminal:
+
+- `obscuro set KEY -m` / `--multiline` (masked inline multiline entry, such as PEM keys or JSON)
+- `obscuro set KEY -e` / `--editor` and `obscuro edit KEY` (open the current value in `$VISUAL` / `$EDITOR`)
+- `obscuro set` with no `KEY` (interactive multi-secret entry)
+- `obscuro import FILE` without `--on-conflict` (interactive key picker)
+- The plain `obscuro set KEY` value prompt (no `--generate` / `--value-file`)
+
+Example handoff: "Please run `obscuro set TLS_KEY -n <ns> -m --no-overwrite` in your terminal and paste the key there, not here."
 
 ## Headless & CI Setup
 
@@ -147,4 +171,6 @@ helm upgrade --install myapp ./chart --post-renderer obscuro \
 | `unresolved placeholders: KEY` | Check `obscuro list -n <ns> --json` and placeholder spelling; ask user to add external secrets. |
 | `legacy v1 ciphertext rejected by strict v2 policy` | Audit with `obscuro migrate --dry-run --json` and ask user to run `obscuro migrate`. |
 | `existing keys would be overwritten` | Re-run `obscuro import` with deliberate `--on-conflict=skip` or `--on-conflict=overwrite`. |
+| `empty values not allowed for keys: ...` | Re-run `obscuro import` with `--skip-empty`, or ask the user to fill in those values. |
+| `secret 'KEY' already exists ... (--no-overwrite)` | Nothing changed. Pick a new name, or ask the user whether to replace it with `--force`. |
 | `not initialized — run 'obscuro init' first` | No `.obscuro/` vault in this repo; ask user before initializing. |
