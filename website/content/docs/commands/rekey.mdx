@@ -38,6 +38,8 @@ Global flags `-p` / `--password` and `--password-file` authenticate the **curren
    3. `OBSCURO_NEW_PASSWORD` environment variable
    4. Interactive terminal prompt with double confirmation (`Enter new master password:` and `Confirm new master password:`)
 
+   The [interactive prompt](/docs/configuration#interactive-password-prompt) is masked (`Ctrl+R` reveals) and asks again on a mismatch or empty password, up to 3 attempts.
+
 Empty or whitespace-only new passwords are rejected.
 
 ## Safety Guarantees

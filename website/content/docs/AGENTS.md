@@ -23,7 +23,7 @@ docs/
 
 ## meta.json
 
-Drives sidebar grouping. The string `"---Label---"` (triple-dash bookended) renders as a non-clickable section heading. `"commands"` / `"guides"` entries auto-expand based on each subdir's own `meta.json`.
+Drives sidebar grouping. The string `"---Label---"` (triple-dash bookended) renders as a non-clickable section heading, which also becomes the search breadcrumb (`Documentation > Commands`). `"...commands"` / `"...guides"` inline each subdir's pages (ordered by its own `meta.json`) directly under the preceding separator, so every page is one click away. Do not also list the folder itself (`"commands"`) or a separator with the same label as a page; both produce duplicate sidebar labels and breadcrumbs.
 
 ## Frontmatter (required on every .mdx)
 

@@ -1,12 +1,13 @@
 ---
 title: obscuro set
-description: Encrypt and store a secret, or generate one in-process
+description: Encrypt and store a secret, add several at once, or generate one in-process
 ---
 
 ## Usage
 
 ```sh
 obscuro set KEY [flags]
+obscuro set            # interactive multi-secret entry (terminal only)
 ```
 
 Use `obscuro set KEY -n production` to write to a [namespace](/docs/namespaces).
@@ -15,16 +16,172 @@ are stored in `default`.
 
 ## Flags
 
-| Flag           | Default     | What it does                                                                                       |
-| -------------- | ----------- | -------------------------------------------------------------------------------------------------- |
-| `--value`      |             | Pass the secret value inline (visible in the process list)                                         |
-| `--value-file` |             | Read value from a file (use `-` for stdin)                                                         |
-| `--generate`   | `false`     | Generate a cryptographically random secret in-process without printing it                          |
-| `--bytes`      | `32`        | Random entropy in bytes for `--generate` (`1`–`4096`; requires `--generate`)                       |
-| `--format`     | `base64url` | Encoding for `--generate`: `base64url`, `base64`, `hex`, or `alphanumeric` (requires `--generate`) |
+| Flag              | Default     | What it does                                                                                       |
+| ----------------- | ----------- | -------------------------------------------------------------------------------------------------- |
+| `--value`         |             | Pass the value inline (visible in the process list). `--value ""` stores an empty value            |
+| `--value-file`    |             | Read the value from a file (`-` for stdin). Trims exactly one trailing newline                     |
+| `--raw`           | `false`     | With `--value-file`, store the file's bytes verbatim (no newline trimming)                         |
+| `-m, --multiline` | `false`     | Type or paste a multiline value inline, masked                                                     |
+| `-e, --editor`    | `false`     | Compose the value in `$VISUAL` / `$EDITOR`, prefilled with the current value if `KEY` exists       |
+| `-f, --force`     | `false`     | Overwrite an existing `KEY` without asking                                                         |
+| `--no-overwrite`  | `false`     | Fail if `KEY` already exists                                                                       |
+| `--generate`      | `false`     | Generate a cryptographically random secret in-process without printing it                          |
+| `--bytes`         | `32`        | Random entropy in bytes for `--generate` (`1`–`4096`; requires `--generate`)                       |
+| `--format`        | `base64url` | Encoding for `--generate`: `base64url`, `base64`, `hex`, or `alphanumeric` (requires `--generate`) |
 
-If you don't pass `--value`, `--value-file`, or `--generate`, Obscuro prompts
-you interactively.
+If you don't pass a value source (`--value`, `--value-file`, `--generate`,
+`--multiline`, or `--editor`), Obscuro prompts for the value in your terminal.
+
+Conflicting flags are rejected before anything is read or decrypted:
+
+- `--force` with `--no-overwrite`
+- `--value` with `--value-file`
+- `--raw` without `--value-file`
+- `--multiline` with `--editor`
+- `--multiline` or `--editor` with `--generate`, `--value`, or `--value-file`
+- `--generate` with `--value` or `--value-file`
+- `--bytes` or `--format` without `--generate`
+
+## Output
+
+`set` never prints the value. On success it writes one line to stderr:
+
+```text
+Created secret 'API_KEY'
+Updated secret 'API_KEY' in namespace 'production'
+```
+
+`Created` means the key was new; `Updated` means an existing value was replaced.
+The ` in namespace '…'` suffix is omitted for `default`.
+
+<Callout type="warn" title="Changed output">
+  Earlier releases printed `Secret 'KEY' was set.` Update any script that
+  matches on that text.
+</Callout>
+
+## Overwrite Protection
+
+When `set` runs in a terminal (both stdin and stderr are TTYs) and `KEY`
+already exists, it asks before replacing it, **before** asking for the master
+password:
+
+```text
+Overwrite existing secret 'API_KEY'?
+y/n • enter = no • esc/ctrl+c cancel
+```
+
+- **No** (the default) prints `Secret 'API_KEY' was not changed.` and exits `0`.
+- **Esc** or **Ctrl+C** cancels and exits `1`.
+- `-f` / `--force` skips the question and overwrites.
+- `--no-overwrite` fails with an error if the key exists, before
+  authenticating, so no password prompt or key derivation happens.
+- `--editor` does not ask: the editor shows the current value, and saving it
+  unchanged makes no change.
+
+Without a terminal (scripts, CI, agent shells), an existing key is overwritten
+silently, as in earlier releases. Pass `--no-overwrite` there if a script must
+never replace an existing value, or `--force` to make the overwrite explicit.
+
+## Entering Values
+
+### Terminal prompt
+
+The default prompt is masked: each character shows as `•`, with a live character
+count.
+
+| Key              | Action                                                  |
+| ---------------- | ------------------------------------------------------- |
+| `Enter`          | Save                                                    |
+| `Ctrl+R`         | Show or hide the value                                  |
+| `Ctrl+G`         | Generate a random value (32 bytes, `base64url`) instead |
+| `Ctrl+E`         | Switch to multiline entry                               |
+| `Esc` / `Ctrl+C` | Cancel                                                  |
+
+Pasting text that contains line breaks switches to multiline entry automatically,
+so PEM keys and JSON are not truncated.
+
+### Multiline (`-m` / `--multiline`)
+
+`--multiline` starts directly in multiline entry, inline in your terminal. The
+value stays masked; `Enter` inserts a newline.
+
+| Key                 | Action                 |
+| ------------------- | ---------------------- |
+| `Ctrl+S` / `Ctrl+D` | Save                   |
+| `Ctrl+R`            | Show or hide the value |
+| `Esc` / `Ctrl+C`    | Cancel                 |
+
+The input area grows with the value but never beyond your terminal's height; it
+scrolls instead. Nothing is written to temporary files.
+
+### Editor (`-e` / `--editor`)
+
+`--editor` opens the value in your editor, chosen from `$VISUAL`, then
+`$EDITOR`, then `vi`. The variable may include arguments, for example
+`VISUAL="code --wait"`. Obscuro checks that the editor exists before
+authenticating.
+
+If `KEY` exists, the editor is prefilled with its current value. Saving without
+changes prints `No changes.` and leaves the vault untouched. The plaintext lives
+in the same private temporary file used by [`obscuro edit`](/docs/commands/edit):
+a `0600` file inside a `0700` directory that is overwritten and removed when the
+editor exits, including on `Ctrl+C`.
+
+### From a file (`--value-file`)
+
+`--value-file PATH` (or `-` for stdin) trims **exactly one** trailing `\n` or
+`\r\n`, so values written by `echo` or an editor round-trip, while intentional
+trailing blank lines are kept. Add `--raw` to store the file byte for byte.
+
+<Callout type="warn" title="Changed trimming">
+  Earlier releases trimmed **all** trailing newlines from `--value-file`. A
+  value that deliberately ends in several newlines now keeps all but the last.
+</Callout>
+
+### Empty values
+
+`set` refuses an empty value (`secret value cannot be empty`) except with
+`--value ""`, which stores an empty string on purpose.
+
+### Tabs, control characters, and line endings
+
+Tabs and other control characters you type or paste are stored verbatim. The
+only rewriting in the terminal prompts is line endings: pasted `\r\n` and lone
+`\r` become `\n` in multiline entry. To keep CRLF line endings, use
+`--value-file FILE --raw` or `--editor`.
+
+## Adding Several Secrets
+
+Run `obscuro set` with no `KEY` in a terminal to add secrets in one session:
+
+```text
+$ obscuro set -n my-app
+Enter master password: •••••••••••• (16 chars)
+Adding secrets to namespace 'my-app'. Press Esc at the name prompt to finish.
+Secret name: STRIPE_KEY
+Value for STRIPE_KEY: •••••••••••• (24 chars)
+Created secret 'STRIPE_KEY' in namespace 'my-app'
+Add another secret? yes
+Secret name: WEBHOOK_SECRET
+Value for WEBHOOK_SECRET: (generated)
+Created secret 'WEBHOOK_SECRET' in namespace 'my-app'
+Add another secret? no
+Created 2 secrets in namespace 'my-app': STRIPE_KEY, WEBHOOK_SECRET
+```
+
+1. The vault is unlocked once, up front. The master password prompt appears
+   only if no other
+   [password source](/docs/configuration#password-resolution-order) applies.
+2. For each secret you enter a name. Names must match `[A-Z][A-Z0-9_]*`.
+3. If the name exists, you are asked whether to overwrite it (`--force` skips
+   the question; `--no-overwrite` skips the key).
+4. Enter the value. `Ctrl+G` generates one and `Ctrl+E` switches to multiline.
+5. Each secret is saved as soon as it is entered. Answer **Add another secret?**
+   or press `Esc` at the name prompt to finish.
+
+The closing summary lists created and updated key names only, never values.
+Without a terminal, `obscuro set` with no `KEY` fails because a key name is
+required.
 
 ## In-Process Secret Generation
 
@@ -32,16 +189,14 @@ Pass `--generate` to create a high-entropy random secret directly inside Obscuro
 and encrypt it immediately into the vault:
 
 - **Zero plaintext output:** the generated value is never printed to stdout or
-  stderr (only `Secret '<KEY>' was set.` is written to stderr) and is cleared
-  from memory after encryption. Ideal for CI scripts and AI coding agents.
-- **Mutual exclusion:** `--generate` cannot be combined with `--value` or
-  `--value-file`. Passing `--bytes` or `--format` without `--generate` returns
-  an error.
+  stderr (only `Created secret '<KEY>'` or `Updated secret '<KEY>'` is written
+  to stderr) and is cleared from memory after encryption. Ideal for CI scripts
+  and AI coding agents.
 - **Supported `--format` encodings:**
-  - `base64url` — unpadded URL-safe base64 (default)
-  - `base64` — standard base64
-  - `hex` — lowercase hexadecimal
-  - `alphanumeric` — ASCII `[A-Za-z0-9]` via unbiased rejection sampling, using
+  - `base64url`: unpadded URL-safe base64 (default)
+  - `base64`: standard base64
+  - `hex`: lowercase hexadecimal
+  - `alphanumeric`: ASCII `[A-Za-z0-9]` via unbiased rejection sampling, using
     `ceil(8 * bytes / log2(62))` characters so at least `8 * bytes` bits of
     entropy are preserved (for example, `32` bytes produces `43` characters)
 
@@ -51,21 +206,36 @@ and encrypt it immediately into the vault:
 # Generate a 32-byte URL-safe base64 secret without printing plaintext
 obscuro set SESSION_SECRET --generate
 
-# Generate a 64-byte hex key in the production namespace
-obscuro set SIGNING_KEY -n production --generate --bytes 64 --format hex
+# Generate a 64-byte hex key in the production namespace, never replacing one
+obscuro set SIGNING_KEY -n production --generate --bytes 64 --format hex --no-overwrite
 
-# Generate an alphanumeric password with at least 256 bits of entropy (43 chars)
-obscuro set DB_PASSWORD -n my-app --generate --bytes 32 --format alphanumeric
+# Rotate an existing generated secret without the overwrite question
+obscuro set DB_PASSWORD -n my-app --generate --bytes 32 --format alphanumeric --force
 
-# Inline value
+# Inline value (visible in the process list)
 obscuro set API_KEY --value "s3cret"
 
-# From a file
+# Store an empty value on purpose
+obscuro set OPTIONAL_FLAG --value ""
+
+# From a file (one trailing newline trimmed)
 obscuro set TLS_CERT --value-file ./cert.pem
 
-# From stdin
-echo "token123" | obscuro set API_KEY --value-file -
+# From a file, byte for byte
+obscuro set WINDOWS_SCRIPT --value-file ./script.cmd --raw
 
-# Interactive prompt
+# From stdin
+some-generator | obscuro set API_KEY --value-file -
+
+# Paste a PEM key inline, masked
+obscuro set TLS_KEY --multiline
+
+# Compose in your editor
+VISUAL="code --wait" obscuro set CONFIG_JSON --editor
+
+# Interactive prompt for one key
 obscuro set SECRET_KEY
+
+# Add several keys in one session
+obscuro set -n my-app
 ```

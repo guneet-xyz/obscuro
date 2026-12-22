@@ -160,15 +160,24 @@ prefer Obscuro's built-in in-process generator so plaintext never touches a
 shell pipeline, stdout, or stderr:
 
 ```sh
-obscuro set SESSION_SECRET -n my-app --generate
-obscuro set SIGNING_KEY -n my-app --generate --bytes 64 --format hex
-obscuro set DB_PASSWORD -n my-app --generate --bytes 32 --format alphanumeric
+obscuro set SESSION_SECRET -n my-app --generate --no-overwrite
+obscuro set SIGNING_KEY -n my-app --generate --bytes 64 --format hex --no-overwrite
+obscuro set DB_PASSWORD -n my-app --generate --bytes 32 --format alphanumeric --no-overwrite
 ```
 
 Supported `--format` values are `base64url` (default), `base64`, `hex`, and
 `alphanumeric`, with `--bytes` from `1` to `4096` (default `32`). If you must
 use a specialized external generator, pipe it directly into `--value-file -` so
-the value is never displayed.
+the value is never displayed. `--value-file` trims exactly one trailing newline;
+add `--raw` to store the bytes verbatim.
+
+**Always state your overwrite intent.** Without a terminal, `set` silently
+replaces an existing key; in a terminal it stops to ask `Overwrite existing
+secret 'KEY'?`, which can hang an agent running under a pseudo-terminal. Pass
+`--no-overwrite` when creating a secret, so an existing value is never replaced
+(it fails before authenticating), and pass `--force` / `-f` only when the user
+asked you to rotate or replace that key. `set` reports `Created secret 'KEY'` or
+`Updated secret 'KEY'` on stderr, never the value.
 
 **Rename or move secrets across namespaces**: because `"v2:"` ciphertexts bind
 their `(namespace, key)` pair via AAD, never rename keys by editing JSON files
@@ -191,6 +200,9 @@ their own terminal:
 obscuro set STRIPE_API_KEY -n my-app
 ```
 
+To add several at once, they can run `obscuro set -n my-app` with no key: it
+unlocks the vault once, then loops through names and masked values.
+
 **Existing plaintext `.env` files**: import them without reading them, then ask
 the user before deleting the plaintext file.
 
@@ -198,8 +210,15 @@ the user before deleting the plaintext file.
 obscuro import .env -n my-app --on-conflict=fail
 ```
 
-Use `--on-conflict=skip` to keep existing values or `--on-conflict=overwrite` to
-replace them. Without a terminal, the default `fail` refuses to overwrite.
+Always pass `--on-conflict` explicitly: it skips the interactive key picker even
+when a terminal is attached. Use `--on-conflict=skip` to keep existing values or
+`--on-conflict=overwrite` to replace them; `fail` refuses to overwrite and lists
+the conflicting names. Add `--skip-empty` if the file has blank entries such as
+`KEY=`, which are never imported. Use `-` as the file to read `.env` data from a
+pipe without writing it to disk. The input is validated before any password is
+used, errors cite line numbers only, and the summary
+(`Import complete: N added, N overwritten, N skipped (existing), N skipped (empty)`,
+plus ` in namespace "NAME"` outside `default`) lists counts, never values.
 
 **Legacy v1 vaults**: audit format status without a password using
 `obscuro migrate --dry-run --json` (or `obscuro migrate -n <name> --dry-run --json`
@@ -218,6 +237,8 @@ and host binaries are running `v1.14.0+`, because older binaries cannot decrypt
 | `unresolved placeholders: NAME`                       | The selected namespace has no secret `NAME`. Check `obscuro list -n <ns> --json` and the placeholder spelling, then ask the user to add it.                         |
 | `legacy v1 ciphertext rejected by strict v2 policy`   | Vault or environment (`OBSCURO_STRICT_V2=1`) requires `"v2:"` ciphertexts. Audit with `obscuro migrate --dry-run --json` and ask the user to run `obscuro migrate`. |
 | `existing keys would be overwritten`                  | `import` hit existing names. Choose `--on-conflict=skip` or `overwrite` deliberately.                                                                               |
+| `empty values not allowed for keys`                   | The `.env` input has blank entries. Pass `--skip-empty` to import the rest.                                                                                         |
+| `already exists ... (--no-overwrite)`                 | `set --no-overwrite` found an existing key and changed nothing. Leave it, or ask the user before rerunning with `--force`.                                          |
 | `not initialized — run 'obscuro init' first`          | No vault in this git repository. Ask the user before creating one.                                                                                                  |
 
 Background update checks are automatically skipped in CI (`CI=true`) and when
@@ -262,8 +283,9 @@ master password is not a task to hand to an agent.
    - Validate templates before deploy with `obscuro inject -n <ns> --check < template`.
    - Use secrets via `obscuro run -n <ns> -- <cmd>` or
      `obscuro inject -n <ns> --strict < template | <tool>`.
-   - Create generated secrets with `obscuro set KEY -n <ns> --generate` and
-     rename/move keys safely with `obscuro mv`.
+   - Create generated secrets with
+     `obscuro set KEY -n <ns> --generate --no-overwrite` and rename/move keys
+     safely with `obscuro mv`.
    - Never run `obscuro get`/`edit`, print secret values, pass `--password`
      or `--value`, or commit rendered output. Ask me to set external secrets.
    ```

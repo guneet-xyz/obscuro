@@ -6,17 +6,18 @@ Next.js 16 App Router. One landing page (`page.tsx`) + one docs catch-all (`docs
 
 ```
 app/
-├── layout.tsx                 # Root: loads 4 local font families, sets <html> + SEO/OpenGraph metadata, wraps fumadocs RootProvider
+├── layout.tsx                 # Root: loads 3 local font families, sets <html> + SEO/OpenGraph metadata, wraps fumadocs RootProvider
 ├── page.tsx                   # Static homepage: agent-focused intro, trust bar, install + agent prompt, three-step example, agent workflows, guide links
 ├── globals.css                # @import "tailwindcss" — sole stylesheet
 ├── favicon.ico
 ├── robots.ts                  # Static robots.txt (force-static) pointing at sitemap.xml
 ├── sitemap.ts                 # Static sitemap.xml (force-static) listing homepage, /agents.md, /llms.txt, and all docs pages with trailing slashes
-├── fonts/                     # 7 .woff2 files (Satoshi, ClashDisplay, ClashGrotesk, IosevkaSS02 ×4 weights)
+├── fonts/                     # 6 .woff2 files (Satoshi, ClashDisplay, IosevkaSS02 ×4 weights)
 ├── _components/               # PAGE-LOCAL components (underscore = excluded from routing)
+│   ├── brand.tsx              # BrandMark (dot + wordmark) shared by nav.tsx and docs/layout.tsx
 │   ├── nav.tsx                # Top navigation bar
 │   ├── footer.tsx             # Site footer
-│   ├── code-block.tsx         # Static terminal/code snippet wrapper
+│   ├── code-block.tsx         # Static terminal/code snippet wrapper (wraps long lines by default)
 │   └── copy-button.tsx        # Client component clipboard copy button
 ├── docs/
 │   ├── layout.tsx             # fumadocs <DocsLayout> with sidebar from src/lib/source.ts
