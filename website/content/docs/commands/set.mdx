@@ -169,8 +169,9 @@ Add another secret? no
 Created 2 secrets in namespace 'my-app': STRIPE_KEY, WEBHOOK_SECRET
 ```
 
-1. The vault is unlocked once, up front (prompting for the master password
-   only if no stored password or `OBSCURO_PASSWORD` is available).
+1. The vault is unlocked once, up front. The master password prompt appears
+   only if no other
+   [password source](/docs/configuration#password-resolution-order) applies.
 2. For each secret you enter a name. Names must match `[A-Z][A-Z0-9_]*`.
 3. If the name exists, you are asked whether to overwrite it (`--force` skips
    the question; `--no-overwrite` skips the key).
