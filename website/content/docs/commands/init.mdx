@@ -20,6 +20,8 @@ Sets up the `.obscuro/` directory at your git repo root.
 3. `OBSCURO_PASSWORD` environment variable
 4. Interactive terminal prompt with confirmation (`Enter master password:` and `Confirm master password:`)
 
+The [interactive prompt](/docs/configuration#interactive-password-prompt) is masked (`Ctrl+R` reveals). If the two entries differ or the password is empty, it asks again, up to 3 attempts. `Esc` or `Ctrl+C` cancels.
+
 Empty or whitespace-only passwords are rejected.
 
 When the password is supplied non-interactively (via `--password`, `--password-file`, or `OBSCURO_PASSWORD`), `obscuro init` runs headlessly and **skips the interactive backend selector prompt**, making it work cleanly in CI pipelines and automated scripts without a TTY. You can configure a password backend later with `obscuro auth store --backend=<keychain|file>`.

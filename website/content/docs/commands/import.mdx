@@ -1,79 +1,159 @@
 ---
 title: obscuro import
-description: Import secrets from a .env file into the selected namespace
+description: Import secrets from a .env file or stdin into the selected namespace
 ---
 
 ## Usage
 
 ```sh
 obscuro import FILE [flags]
+obscuro import - [flags]      # read .env data from stdin
 ```
 
-Parses a `.env` file, validates all key names and values, encrypts them with the vault's master key, and writes them atomically into the selected [namespace](/docs/namespaces). Without `-n` / `--namespace`, secrets are imported into `default`. Named namespaces are created automatically on first write.
+Parses `.env` data, validates every key, encrypts the selected values with the
+vault's master key, and writes them in one atomic save into the selected
+[namespace](/docs/namespaces). Without `-n` / `--namespace`, secrets are imported
+into `default`. Named namespaces are created automatically on first write.
+
+Pass `-` as `FILE` to read the data from stdin, for example from a password
+manager CLI. The key picker and password prompt still use your terminal, so
+piping data in does not prevent an interactive import.
 
 ## Flags
 
-| Flag            | Default | What it does                                                                                                        |
-| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--on-conflict` | `fail`  | How to handle pre-existing keys when running non-interactively (stdin is not a TTY): `fail`, `skip`, or `overwrite` |
+| Flag            | Default | What it does                                                                                       |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `--on-conflict` | `fail`  | How to handle keys that already exist: `fail`, `skip`, or `overwrite`. Passing it skips the picker |
+| `--skip-empty`  | `false` | Skip keys with empty values instead of failing                                                     |
 
-Global flags (`-n` / `--namespace`, `-p` / `--password`, `--password-file`) also apply.
+Global flags (`-n` / `--namespace`, `-p` / `--password`, `--password-file`) also
+apply. `import -` cannot be combined with `--password-file -`, because both would
+read stdin.
 
 ## Parsing and Validation
 
-Obscuro reads standard `.env` syntax (comments, quoted values, `export KEY=VALUE`) directly from the file without loading values into your process environment.
+Obscuro reads standard `.env` syntax (comments, quoted values,
+`export KEY=VALUE`) without loading values into your process environment. Input
+is capped at **10 MiB**.
 
-Before any secret is written, every entry is validated:
+The whole input is read and validated **before** the master password is
+requested, so a bad file never costs a password prompt or a key derivation:
 
-- **Key names** must match `^[A-Z][A-Z0-9_]*$` (uppercase ASCII letters, digits, and underscores, starting with an uppercase letter).
-- **Values** must be non-empty — empty values are rejected.
+- **Key names** must match `^[A-Z][A-Z0-9_]*$` (uppercase ASCII letters, digits,
+  and underscores, starting with an uppercase letter).
+- **Errors report line numbers only.** Neither key names nor values from a bad
+  line are echoed, in case a stray line holds a secret:
 
-If any entry fails validation, `obscuro import` exits with an error listing all invalid or empty keys without modifying the vault.
+  ```text
+  parsing .env input: line 7: unterminated quoted value
+  invalid key names (must match [A-Z][A-Z0-9_]*; names not shown in case a line holds a secret): lines 3, 9
+  ```
 
-## Conflict Handling
+- **`${VAR}` expansion** in unquoted and double-quoted values only uses keys
+  defined **earlier in the same input**. Your shell environment is never read,
+  and an unknown name expands to an empty string. Single-quoted values are
+  taken literally.
+- **Empty values** are never imported. See [Empty values](#empty-values).
 
-After authenticating and parsing the file, Obscuro prints a count of new and pre-existing keys to stderr:
+If the input contains no keys, Obscuro prints `No keys found in FILE. No changes
+made.` and exits without asking for a password.
+
+## Choosing Keys
+
+After validation, Obscuro prints what it found to stderr:
 
 ```text
-Found 3 new secrets and 2 pre-existing secrets in .env.
+Found 3 new secrets and 2 pre-existing secrets in .env (1 with empty values).
 ```
 
-### Interactive (TTY)
+### Interactive picker (terminal)
 
-When stdin is an interactive terminal, Obscuro launches a selector (`↑`/`↓` or `k`/`j` to navigate, `Enter` to confirm, `q`/`Esc`/`Ctrl+C` to cancel):
+In a terminal, and unless you pass `--on-conflict`, a checkbox picker lists the
+key **names** (never values), each with a badge:
 
-- **When pre-existing keys exist:** choose between `Import new secrets only`, `Import new and overwrite existing`, or `Cancel`.
-- **When all keys are new:** choose between `Import <N> new secret(s)` or `Cancel`.
+```text
+Select keys to import (3 of 4 selected)
 
-Cancelling prints `Import cancelled. No changes made.` to stderr and exits with code `0`.
+› [x] API_KEY [new]
+  [x] DATABASE_URL [new]
+  [ ] JWT_SECRET [overwrite]
+  [x] REDIS_URL [new]
+  [-] SENTRY_DSN [empty]
 
-### Non-Interactive (CI / Piped stdin)
+↑/↓ move • space toggle • a all/none • enter confirm • esc cancel
+```
 
-When stdin is not a TTY, `--on-conflict` decides what happens:
+- `[new]` keys start **ticked**.
+- `[overwrite]` keys already exist in the namespace and start **unticked**.
+- `[empty]` keys have an empty value and are **locked off**. `--skip-empty`
+  hides them from the list.
 
-- `fail` (default): fails with an error listing the conflicting keys if any pre-existing keys would be overwritten; succeeds if all keys are new.
-- `skip`: imports only new keys and leaves pre-existing keys unchanged.
-- `overwrite`: imports new keys and overwrites pre-existing keys with values from `FILE`.
+| Key                    | Action                                |
+| ---------------------- | ------------------------------------- |
+| `↑` / `↓` (`k` / `j`)  | Move                                  |
+| `Space` (`x`)          | Toggle the current key                |
+| `a`                    | Select all, or none if all are ticked |
+| `Enter`                | Confirm                               |
+| `Esc` / `q` / `Ctrl+C` | Cancel                                |
+
+Cancelling prints `Import cancelled. No changes made.` and exits `0`. The
+password is requested only after you confirm a non-empty selection.
+
+### Non-interactive (scripts, CI, explicit `--on-conflict`)
+
+Without a terminal, or whenever you pass `--on-conflict` explicitly, every
+non-empty key is imported and `--on-conflict` decides what happens to existing
+keys:
+
+- `fail` (default): fails, listing the conflicting key names, if any key already
+  exists. Succeeds if all keys are new.
+- `skip`: imports only new keys and leaves existing keys unchanged.
+- `overwrite`: imports new keys and replaces existing keys.
+
+### Empty values
+
+Keys with empty values (`KEY=` or `KEY=""`) are never imported. In the picker
+they are locked off. Without the picker (no terminal, or an explicit
+`--on-conflict`), an input containing any empty value fails unless you pass
+`--skip-empty`:
+
+```text
+empty values not allowed for keys: SENTRY_DSN (pass --skip-empty to skip them)
+```
 
 ## Output
 
 Nothing is written to stdout. On completion, Obscuro prints a summary to stderr:
 
 ```text
-Import complete: 3 added, 0 overwritten, 2 skipped.
+Import complete: 3 added, 1 overwritten, 1 skipped (existing), 1 skipped (empty).
+Import complete: 2 added, 0 overwritten, 1 skipped (existing), 0 skipped (empty), 1 not selected in namespace "production".
 ```
+
+The `N not selected` part appears only when you unticked new keys in the picker,
+and the namespace is named only when it is not `default`. If nothing is left to
+write, Obscuro prints the same counts prefixed with `No changes made:` and exits
+without asking for the password.
+
+<Callout type="warn" title="Changed output">
+  Earlier releases printed `Import complete: N added, N overwritten, N skipped.`
+  Update any script that matches on that text.
+</Callout>
 
 ## Examples
 
 ```sh
-# Interactive import into the default namespace
+# Interactive import with the key picker
 obscuro import .env
+
+# Pipe .env data from another tool; the picker still uses your terminal
+sops -d secrets.env | obscuro import - -n my-app
 
 # Non-interactive import into production, keeping existing keys
 obscuro import prod.env -n production --on-conflict=skip
 
-# Non-interactive import overwriting pre-existing keys
-obscuro import staging.env -n staging --on-conflict=overwrite
+# Non-interactive import overwriting existing keys and ignoring blank entries
+obscuro import staging.env -n staging --on-conflict=overwrite --skip-empty
 ```
 
 <Callout type="warn">

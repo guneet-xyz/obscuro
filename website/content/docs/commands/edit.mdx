@@ -9,13 +9,61 @@ description: Edit a secret in your text editor
 obscuro edit KEY
 ```
 
-Decrypts the secret, opens it in your `$EDITOR` (defaults to `vi`), and re-encrypts it when you save and close.
+Decrypts an existing secret, opens it in your editor, and re-encrypts it when you
+save and close the editor.
 
 Use `obscuro edit KEY -n production` to edit a secret in a
-[namespace](/docs/namespaces). Without `-n`, only `default` is used.
+[namespace](/docs/namespaces). Without `-n`, only `default` is used. To create a
+new secret in an editor, use [`obscuro set KEY --editor`](/docs/commands/set#editor--e----editor).
 
-## Example
+## Choosing the Editor
+
+Obscuro uses the first of `$VISUAL`, `$EDITOR`, and `vi` that is set. The value
+may include arguments and quotes, for example `code --wait`, `vim -n`, or
+`"/path with spaces/editor" --wait`. GUI editors need their "wait" flag so
+Obscuro knows when you are done.
+
+The editor is checked **before** authenticating, so a missing or misconfigured
+editor fails immediately without a password prompt:
+
+```text
+editor "nvim" not found in PATH — set $VISUAL or $EDITOR to an installed editor
+```
+
+## What Happens
+
+1. Resolves the editor and the master password, then decrypts `KEY`.
+2. Writes the value to a private temporary file: mode `0600`, inside a new
+   directory with mode `0700`.
+3. Opens the editor on that file and waits for it to exit.
+4. Overwrites the file with zeros and removes the directory, both after a normal
+   exit and when you press `Ctrl+C` (the edit is then discarded).
+5. Saves the new value and prints `Updated secret 'KEY'` (plus
+   ` in namespace 'NAME'` outside `default`) to stderr. If the value did not
+   change, it prints `No changes.` and leaves the vault untouched.
+
+Most editors add a newline at the end of the file. For single-line values that
+did not already end in a newline, Obscuro removes that one trailing newline, so
+opening and saving a value without touching it is not a change. Multiline values
+are stored exactly as saved.
+
+An empty result is rejected with `secret value cannot be empty`.
+
+<Callout type="info">
+  Wiping the temporary file is defense in depth, not a forensic guarantee:
+  editor swap or backup files may keep copies elsewhere, and copy-on-write
+  filesystems (APFS, btrfs, ZFS) may retain old blocks.
+</Callout>
+
+## Examples
 
 ```sh
+# Use your configured editor
+obscuro edit API_KEY
+
+# Pick an editor for one run
 EDITOR=nano obscuro edit API_KEY
+
+# A GUI editor with arguments
+VISUAL="code --wait" obscuro edit TLS_CERT -n production
 ```
