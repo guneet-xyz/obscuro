@@ -32,6 +32,25 @@ Obscuro checks these sources in order and uses the first one it finds:
 4. `OBSCURO_PASSWORD` environment variable
 5. Interactive TTY prompt
 
+## Interactive Password Prompt
+
+When Obscuro has to ask for a password, it draws an inline prompt on your
+terminal (even when stdin is piped):
+
+- Input is masked: each character shows as `•`, with a live character count.
+- `Ctrl+R` shows or hides what you typed.
+- `Esc` or `Ctrl+C` cancels.
+- Pasting works; line breaks in a pasted password are dropped. Tabs and other
+  control characters are kept verbatim.
+- When you choose a new password ([`init`](/docs/commands/init) and
+  [`rekey`](/docs/commands/rekey)), you type it twice. An empty password or a
+  mismatch asks again, up to 3 attempts.
+
+Without a terminal (CI, agent shells), the prompt fails with
+`cannot open terminal for password prompt`; configure a backend with
+[`obscuro auth store`](/docs/commands/auth) or use `OBSCURO_PASSWORD` /
+`--password-file` instead.
+
 ## Config File Fields
 
 The `.obscuro/config.json` file holds vault metadata (never secret values themselves). It is safe to commit.
@@ -57,7 +76,8 @@ The `.obscuro/config.json` file holds vault metadata (never secret values themse
 | `OBSCURO_INSECURE_SKIP_CHECKSUM` | Set to `1` to bypass SHA-256 verification during `obscuro upgrade` if `checksums.txt` fails to download (same as `--insecure-skip-checksum`; unsafe)                              |
 | `CI`                             | Any non-empty value other than `0` or `false` automatically disables background update checks                                                                                     |
 | `XDG_CONFIG_HOME`                | Base config directory on Unix/macOS for the managed password-file backend (`$XDG_CONFIG_HOME/obscuro/vaults/<hash>.pw`; defaults to `~/.config`). Must be an absolute path.       |
-| `EDITOR`                         | Editor for `obscuro edit` (defaults to `vi`)                                                                                                                                      |
+| `VISUAL`                         | Preferred editor for `obscuro edit` and `obscuro set --editor`; may include arguments (for example `code --wait`)                                                                 |
+| `EDITOR`                         | Editor used when `VISUAL` is unset (defaults to `vi`)                                                                                                                             |
 
 ## Shell Completions
 

@@ -16,9 +16,9 @@ import (
 	"github.com/mattn/go-isatty"
 )
 
-// ErrCancelled is returned when the user aborts backend selection with
-// q, Esc, or Ctrl+C.
-var ErrCancelled = errors.New("backend selection cancelled")
+// ErrCancelled is returned when the user aborts an interactive prompt or TUI
+// with q, Esc, or Ctrl+C.
+var ErrCancelled = errors.New("cancelled")
 
 // ErrNonInteractive is returned when the caller invokes the selector on a
 // non-TTY (piped stdin, CI, etc.). Callers should route the user to the
@@ -38,12 +38,21 @@ type backendChoice struct {
 // deterministic stub before invoking the command under test.
 var runBackendSelectorFn = runBackendSelector
 
+// backendListItem is implemented by both backendItem and verboseBackendItem so
+// Enter selection works identically whether verbose mode is toggled on or off.
+type backendListItem interface {
+	list.Item
+	backendStatus() BackendStatus
+}
+
 // backendItem adapts a BackendStatus into bubbles/list.Item. The list
 // delegate renders it via Title/Description; FilterValue is unused because
 // the list runs with filtering disabled but the interface still requires it.
 type backendItem struct {
 	status BackendStatus
 }
+
+func (i backendItem) backendStatus() BackendStatus { return i.status }
 
 var (
 	availableMark   = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render("[✓]")
@@ -112,9 +121,9 @@ func (m selectorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.list.SetItems(m.buildItems())
 			return m, nil
 		case "enter":
-			if item, ok := m.list.SelectedItem().(backendItem); ok {
+			if item, ok := m.list.SelectedItem().(backendListItem); ok {
 				m.choice = &backendChoice{
-					Kind:    item.status.Kind,
+					Kind:    item.backendStatus().Kind,
 					Verbose: m.verbose,
 				}
 				return m, tea.Quit
@@ -173,9 +182,10 @@ type verboseBackendItem struct {
 	desc string
 }
 
-func (i verboseBackendItem) Title() string       { return i.base.Title() }
-func (i verboseBackendItem) Description() string { return i.desc }
-func (i verboseBackendItem) FilterValue() string { return i.base.FilterValue() }
+func (i verboseBackendItem) Title() string                { return i.base.Title() }
+func (i verboseBackendItem) Description() string          { return i.desc }
+func (i verboseBackendItem) FilterValue() string          { return i.base.FilterValue() }
+func (i verboseBackendItem) backendStatus() BackendStatus { return i.base.status }
 
 // nonTTYHint is the exact stderr message shown when the selector cannot
 // run. It names every non-interactive escape hatch so the user does not

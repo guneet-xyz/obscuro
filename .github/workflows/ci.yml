@@ -54,6 +54,18 @@ jobs:
           go-version-file: go.mod
       - run: go build ./...
       - run: go vet ./...
+      # go vet type-checks test files too, which go build skips, so this
+      # catches OS-specific test code that would not compile on a release target.
+      - name: Vet release targets
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          for target in linux/amd64 darwin/arm64 windows/amd64; do
+            echo "::group::go vet ${target}"
+            GOOS="${target%/*}" GOARCH="${target#*/}" go vet ./...
+            echo "::endgroup::"
+          done
 
   test:
     name: Test

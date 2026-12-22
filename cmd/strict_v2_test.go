@@ -140,6 +140,7 @@ func TestStrictV2RejectsLegacyVerificationToken(t *testing.T) {
 
 			// edit
 			withFakeEditTTY(t)
+			t.Setenv("VISUAL", "")
 			t.Setenv("EDITOR", writeAADFakeEditor(t, "should-not-run"))
 			_, _, err = execCmd(t, "edit", "KEY", "--password", testPassword)
 			assertLegacyV1Rejected(t, "edit", err)
@@ -238,6 +239,7 @@ func TestStrictV2EditRejectsLegacyAndAcceptsV2(t *testing.T) {
 			if err := os.WriteFile(spyEditor, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
+			t.Setenv("VISUAL", "")
 			t.Setenv("EDITOR", spyEditor)
 
 			_, _, err := execCmd(t, "edit", "V1_KEY", "--password", testPassword)
@@ -247,6 +249,7 @@ func TestStrictV2EditRejectsLegacyAndAcceptsV2(t *testing.T) {
 			}
 
 			// v2 secret can be edited normally.
+			t.Setenv("VISUAL", "")
 			t.Setenv("EDITOR", writeAADFakeEditor(t, "v2-edited-val"))
 			if _, _, err := execCmd(t, "edit", "V2_KEY", "--password", testPassword); err != nil {
 				t.Fatalf("edit V2_KEY failed under strict v2: %v", err)

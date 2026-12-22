@@ -6,10 +6,20 @@ interface CodeBlockProps {
   code: string
   /** Show a $ prompt before the code. Default true */
   prompt?: boolean
+  /**
+   * Wrap long lines at spaces (with a hanging indent) instead of scrolling
+   * horizontally. Default true.
+   */
+  wrap?: boolean
   className?: string
 }
 
-export function CodeBlock({ code, prompt = true, className }: CodeBlockProps) {
+export function CodeBlock({
+  code,
+  prompt = true,
+  wrap = true,
+  className,
+}: CodeBlockProps) {
   return (
     <div
       className={cn(
@@ -18,8 +28,24 @@ export function CodeBlock({ code, prompt = true, className }: CodeBlockProps) {
       )}
     >
       {prompt && <span className="shrink-0 text-terminal select-none">$</span>}
-      <pre className="min-w-0 flex-1 overflow-x-auto font-mono">
-        <code className="font-mono">{code}</code>
+      <pre
+        className={cn(
+          "min-w-0 flex-1 font-mono",
+          wrap ? "whitespace-pre-wrap" : "overflow-x-auto",
+        )}
+      >
+        <code className="font-mono">
+          {wrap
+            ? code.split("\n").map((line, index) => (
+                <span
+                  key={index}
+                  className="block pl-[2ch] indent-[-2ch] wrap-anywhere"
+                >
+                  {line}
+                </span>
+              ))
+            : code}
+        </code>
       </pre>
       <CopyButton text={code} />
     </div>

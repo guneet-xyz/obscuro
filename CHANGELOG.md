@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.18.0](https://github.com/guneet-xyz/obscuro/compare/v1.17.1...v1.18.0) (2026-12-22)
+
+
+### Features
+
+* **import:** support stdin, selective key picker, --skip-empty, and sanitized errors ([#97](https://github.com/guneet-xyz/obscuro/issues/97)) ([86fc7a1](https://github.com/guneet-xyz/obscuro/commit/86fc7a1916af4a597cdcb2ab4ef312517d8fde80))
+* **set:** add overwrite protection, --multiline, --editor, --raw, and interactive multi-secret entry ([#98](https://github.com/guneet-xyz/obscuro/issues/98)) ([8157ff7](https://github.com/guneet-xyz/obscuro/commit/8157ff74830ac57b5bd355439c68a820963605ee))
+
+
+### Bug Fixes
+
+* **edit:** fix TTY hang, support $VISUAL/$EDITOR args, signal cleanup, and newline fidelity ([#93](https://github.com/guneet-xyz/obscuro/issues/93)) ([4246add](https://github.com/guneet-xyz/obscuro/commit/4246add92a29f98f65da5e750b45c1cd12cbbd31)), closes [#90](https://github.com/guneet-xyz/obscuro/issues/90)
+* **tty:** open /dev/tty read-write and add inline Bubble Tea secret prompt ([#94](https://github.com/guneet-xyz/obscuro/issues/94)) ([695ebff](https://github.com/guneet-xyz/obscuro/commit/695ebffcaed45ffa0463b3f769d348f81fe5505e))
+* Wave 8 follow-ups (edit/set output parity, import --skip-empty hint, cross-OS vet in CI, docs, test hygiene) ([#100](https://github.com/guneet-xyz/obscuro/issues/100)) ([b9fff6f](https://github.com/guneet-xyz/obscuro/commit/b9fff6f657344aab08e5771bbd8f0f291748183e))
+
 ## [1.17.1](https://github.com/guneet-xyz/obscuro/compare/v1.17.0...v1.17.1) (2026-12-16)
 
 
