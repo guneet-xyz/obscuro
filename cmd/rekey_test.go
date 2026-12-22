@@ -563,6 +563,21 @@ func TestRekeyValidationAndErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("interactive_confirmation_retries_on_mismatch_and_succeeds", func(t *testing.T) {
+		setupRekeyTest(t)
+		initVault(t)
+
+		withFakePassword(t, "typo-new-1", "typo-new-2", "retried-new-pw", "retried-new-pw")
+		_, stderr, err := execRekey(t, "rekey", "--password", testPassword)
+		if err != nil {
+			t.Fatalf("rekey with confirmation retry failed: %v\nstderr: %s", err, stderr)
+		}
+		if !strings.Contains(stderr, "Passwords do not match — try again.") {
+			t.Fatalf("expected retry hint in stderr, got:\n%s", stderr)
+		}
+		assertVaultVerified(t, "retried-new-pw", testPassword, "typo-new-1")
+	})
+
 	t.Run("reject_wrong_current_password", func(t *testing.T) {
 		setupRekeyTest(t)
 		initVault(t)

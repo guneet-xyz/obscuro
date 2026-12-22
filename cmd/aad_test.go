@@ -382,6 +382,7 @@ func TestLegacyV1VaultBackwardCompatibilityAndUpgradeOnWrite(t *testing.T) {
 	resetSetFlags()
 
 	editor := writeAADFakeEditor(t, "upgraded-edit")
+	t.Setenv("VISUAL", "")
 	t.Setenv("EDITOR", editor)
 	if _, _, err := execCmd(t, "edit", "VIA_EDIT", "--password", testPassword); err != nil {
 		t.Fatalf("edit VIA_EDIT: %v", err)

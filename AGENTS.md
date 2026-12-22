@@ -16,7 +16,7 @@ internal/store/      → .obscuro/ I/O, namespace storage + git-repo-root detect
 internal/keychain/   → thin wrapper around zalando/go-keyring; key=salt, service="obscuro"
 internal/pwfile/     → atomic 0600 XDG/AppData managed password-file store keyed by sha256(salt)[:16]; rejects relative config dirs
 internal/version/    → 1 var, set at link time via -ldflags (default "dev", with ReadBuildInfo fallback for go install)
-.github/workflows/   → ci.yml (fmt/build/vet/test/actionlint) · release.yml (release-please + cross-compile + cosign) · website.yml
+.github/workflows/   → ci.yml (fmt/build/cross-OS vet/test/actionlint) · release.yml (release-please + cross-compile + cosign) · website.yml
 release-please-config.json, .release-please-manifest.json → release-please config; manifest holds the current version
 install.sh           → curl|sh installer; downloads release asset from guneet-xyz/obscuro, verifies sha256, installs to ~/.local/bin
 website/             → Next.js 16 + fumadocs docs site (its own AGENTS.md applies inside)
@@ -55,7 +55,7 @@ Every test calls `t.TempDir()` → `os.Chdir` → `git init` → `store.ResetRoo
 ## CI checks (all must pass)
 
 1. `gofmt -l .` — must be empty (run `gofmt -w .` before commit)
-2. `go build ./...` and `go vet ./...`
+2. `go build ./...` and `go vet ./...`, plus `go vet ./...` for `linux/amd64`, `darwin/arm64`, `windows/amd64` (all in the `Build` job; vet compiles test files, so OS-specific tests must build on every target)
 3. `go test ./...`
 4. `actionlint` on `.github/workflows/`
 

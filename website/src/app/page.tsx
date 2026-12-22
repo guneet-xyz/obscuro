@@ -1,4 +1,5 @@
 import Link from "next/link"
+import type { ReactNode } from "react"
 
 import { CodeBlock } from "./_components/code-block"
 import { Footer } from "./_components/footer"
@@ -39,26 +40,51 @@ const steps = [
   },
 ]
 
-const reasons = [
+function Cmd({ children }: { children: ReactNode }) {
+  return <code className="whitespace-nowrap">{children}</code>
+}
+
+const reasons: { title: string; description: ReactNode }[] = [
   {
     title: "Values stay out of context",
-    description:
-      "list, namespace list, inject --check, run, and inject --strict let agents inspect, validate, and deploy without printing values into transcripts or logs.",
+    description: (
+      <>
+        <Cmd>list</Cmd>, <Cmd>namespace list</Cmd>, <Cmd>inject --check</Cmd>,{" "}
+        <Cmd>run</Cmd>, and <Cmd>inject --strict</Cmd> let agents inspect,
+        validate, and deploy without printing values into transcripts or logs.
+      </>
+    ),
   },
   {
     title: "Non-interactive everywhere",
-    description:
-      "Store the master password in your OS keychain on laptops, or use the managed password-file backend (--backend file) on headless Linux, containers, and CI with no TTY.",
+    description: (
+      <>
+        Store the master password in your OS keychain on laptops, or in a
+        managed password file with <Cmd>--backend file</Cmd> on headless Linux,
+        containers, and CI with no TTY.
+      </>
+    ),
   },
   {
     title: "Generate, import, and move safely",
-    description:
-      "Generate random secrets in-process (obscuro set KEY --generate), bulk-import .env files (obscuro import), and rename or move keys across namespaces with obscuro mv.",
+    description: (
+      <>
+        Generate random secrets in-process with{" "}
+        <Cmd>obscuro set KEY --generate</Cmd>, bulk-import .env files with{" "}
+        <Cmd>obscuro import</Cmd>, and rename or move keys across namespaces
+        with <Cmd>obscuro mv</Cmd>.
+      </>
+    ),
   },
   {
     title: "Strict v2 crypto & key rotation",
-    description:
-      "Enforce authenticated v2 AAD ciphertexts across the vault (obscuro migrate --enforce-v2) and rotate the master password and Argon2id salt vault-wide (obscuro rekey).",
+    description: (
+      <>
+        Enforce authenticated v2 AAD ciphertexts across the vault with{" "}
+        <Cmd>obscuro migrate --enforce-v2</Cmd>, and rotate the master password
+        and Argon2id salt vault-wide with <Cmd>obscuro rekey</Cmd>.
+      </>
+    ),
   },
 ]
 
@@ -70,7 +96,7 @@ export default function Home() {
         <section className="py-16 sm:py-20" aria-labelledby="hero-heading">
           <h1
             id="hero-heading"
-            className="font-display text-4xl/tight font-semibold tracking-tight sm:text-5xl/tight"
+            className="font-display text-4xl/tight font-semibold tracking-[-0.01em] sm:text-5xl/tight"
           >
             Secrets your agents can use,
             <br />
@@ -103,25 +129,23 @@ export default function Home() {
           </div>
           <ul
             aria-label="Security and platform guarantees"
-            className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-y border-border py-3 font-mono text-xs text-muted-foreground"
+            className="mt-8 flex flex-wrap gap-2 font-mono text-xs text-muted-foreground"
           >
-            {trustItems.map((item, index) => (
-              <li key={item} className="flex items-center gap-2.5">
-                {index > 0 && (
-                  <span aria-hidden="true" className="text-border">
-                    ·
-                  </span>
-                )}
-                <span>{item}</span>
+            {trustItems.map((item) => (
+              <li
+                key={item}
+                className="rounded-full border border-border bg-card px-2.5 py-1"
+              >
+                {item}
               </li>
             ))}
           </ul>
           <div className="mt-8 grid gap-6">
-            <div>
+            <div className="min-w-0">
               <h2 className="mb-3 text-sm font-medium">Install</h2>
               <CodeBlock code={INSTALL_SCRIPT} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="mb-3 text-sm font-medium">Tell your agent</h2>
               <CodeBlock code={AGENT_PROMPT} prompt={false} />
               <p className="mt-2 text-xs text-muted-foreground">
@@ -152,19 +176,28 @@ export default function Home() {
           <h2 id="how-it-works-heading" className="text-xl font-semibold">
             How it works
           </h2>
-          <ol className="mt-6 grid gap-6 md:grid-cols-3">
+          <ol className="mt-6 grid gap-8 md:gap-6">
             {steps.map((step, index) => (
-              <li key={step.title} className="min-w-0">
-                <h3 className="text-sm font-medium">
-                  <span className="mr-2 text-muted-foreground">
-                    {index + 1}.
-                  </span>
-                  {step.title}
-                </h3>
-                <p className="mt-2 mb-3 text-sm/relaxed text-muted-foreground">
-                  {step.description}
-                </p>
-                <CodeBlock code={step.code} prompt={false} />
+              <li
+                key={step.title}
+                className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] md:gap-8"
+              >
+                <div className="min-w-0">
+                  <h3 className="text-sm font-medium">
+                    <span className="mr-2 text-muted-foreground">
+                      {index + 1}.
+                    </span>
+                    {step.title}
+                  </h3>
+                  <p className="mt-2 text-sm/relaxed text-muted-foreground">
+                    {step.description}
+                  </p>
+                </div>
+                <CodeBlock
+                  code={step.code}
+                  prompt={false}
+                  className="self-start"
+                />
               </li>
             ))}
           </ol>
@@ -183,7 +216,7 @@ export default function Home() {
           </h2>
           <ul className="mt-6 grid gap-6 sm:grid-cols-2">
             {reasons.map((reason) => (
-              <li key={reason.title}>
+              <li key={reason.title} className="min-w-0">
                 <h3 className="text-sm font-medium">{reason.title}</h3>
                 <p className="mt-2 text-sm/relaxed text-muted-foreground">
                   {reason.description}

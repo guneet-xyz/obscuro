@@ -14,6 +14,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/bubbles/list"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 // TestRunBackendSelectorFn_ReturnsScriptedChoice verifies the test seam:
@@ -147,5 +150,72 @@ func TestCompactHeight_Table(t *testing.T) {
 				t.Errorf("compactHeight(%d, %v, ...) = %d, want <= %d", tc.n, tc.verbose, got, tc.wantMax)
 			}
 		})
+	}
+}
+
+// TestBackendTUI_VerboseToggleThenEnterSelectsBackend is a regression test for
+// the type-assertion bug where pressing `?` switched list items from
+// backendItem to verboseBackendItem and caused Enter to silently do nothing.
+func TestBackendTUI_VerboseToggleThenEnterSelectsBackend(t *testing.T) {
+	statuses := []BackendStatus{
+		{
+			Kind:      BackendKeychain,
+			Name:      "OS keychain",
+			Available: true,
+			Reason:    "ready",
+			Verbose:   []string{"probe ok"},
+		},
+		{
+			Kind:      BackendFile,
+			Name:      "managed file",
+			Available: true,
+			Reason:    "ready",
+			Verbose:   []string{"dir writable"},
+		},
+	}
+
+	delegate := list.NewDefaultDelegate()
+	m := selectorModel{
+		statuses: statuses,
+		verbose:  false,
+	}
+	m.list = list.New(m.buildItems(), delegate, 60, compactHeight(len(statuses), false, statuses))
+	m.list.SetShowStatusBar(false)
+	m.list.SetFilteringEnabled(false)
+	m.list.SetShowHelp(false)
+
+	// Toggle verbose mode on with '?'.
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	m = updated.(selectorModel)
+	if !m.verbose {
+		t.Fatal("expected verbose=true after pressing '?'")
+	}
+
+	// Move down to the second backend (BackendFile) and press Enter.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(selectorModel)
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(selectorModel)
+
+	if cmd == nil {
+		t.Fatal("expected tea.Quit cmd on Enter in verbose mode")
+	}
+	if m.cancelled {
+		t.Fatal("expected cancelled=false after Enter")
+	}
+	if m.choice == nil {
+		t.Fatal("expected non-nil choice on Enter in verbose mode")
+	}
+	if m.choice.Kind != BackendFile {
+		t.Fatalf("choice.Kind = %q, want %q", m.choice.Kind, BackendFile)
+	}
+	if !m.choice.Verbose {
+		t.Fatal("expected choice.Verbose = true")
+	}
+}
+
+func TestBackendTUI_ErrCancelledGeneralizedMessage(t *testing.T) {
+	if ErrCancelled.Error() != "cancelled" {
+		t.Fatalf("ErrCancelled.Error() = %q, want %q", ErrCancelled.Error(), "cancelled")
 	}
 }

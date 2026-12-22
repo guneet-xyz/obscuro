@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -406,4 +407,60 @@ func TestInitInteractiveStillOffersBackendSelector(t *testing.T) {
 		t.Fatalf("expected interactive init to offer backend selector once, got %d calls", confirmCalls)
 	}
 	assertVaultVerified(t, "interactive-pw", "wrong-pw")
+}
+
+func TestInitInteractiveRetriesOnMismatch(t *testing.T) {
+	setupInitTest(t)
+	withFakePassword(t, "typo-1", "typo-2", "retry-ok-pw", "retry-ok-pw")
+	withFakeKeychainConfirm(t, "n", true)
+
+	_, stderr, err := execCmd(t, "init")
+	if err != nil {
+		t.Fatalf("interactive init with retry failed: %v\nstderr: %s", err, stderr)
+	}
+	if !strings.Contains(stderr, "Passwords do not match — try again.") {
+		t.Fatalf("expected retry hint in stderr, got:\n%s", stderr)
+	}
+	assertVaultVerified(t, "retry-ok-pw", "typo-1", "typo-2")
+}
+
+func TestInitConfirmKeychainStore_WritesPromptAndReadsAnswer(t *testing.T) {
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe in: %v", err)
+	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe out: %v", err)
+	}
+	if _, err := inW.WriteString("  YES \n"); err != nil {
+		t.Fatalf("write fake tty in: %v", err)
+	}
+	_ = inW.Close()
+
+	origOpen := openTTYIOFn
+	openTTYIOFn = func() (*os.File, *os.File, func(), error) {
+		return inR, outW, func() {
+			_ = inR.Close()
+			_ = outW.Close()
+		}, nil
+	}
+	t.Cleanup(func() { openTTYIOFn = origOpen })
+
+	prompt := "Store password for future use? [Y/n] "
+	ans, hasTTY := confirmKeychainStore(prompt)
+	if !hasTTY {
+		t.Fatal("expected hasTTY=true")
+	}
+	if ans != "yes" {
+		t.Fatalf("answer = %q, want %q", ans, "yes")
+	}
+	written, err := io.ReadAll(outR)
+	_ = outR.Close()
+	if err != nil {
+		t.Fatalf("read fake tty out: %v", err)
+	}
+	if string(written) != prompt {
+		t.Fatalf("prompt written = %q, want %q", string(written), prompt)
+	}
 }
