@@ -194,10 +194,10 @@ The value prompt is masked. Press `Ctrl+R` to show or hide what you typed, `Ctrl
 
 - **Overwrites:** if `KEY` already exists and `set` runs in a terminal, you're asked before it's replaced. Pass `-f` / `--force` to overwrite without asking, or `--no-overwrite` to fail instead. Without a terminal (scripts, CI), an existing `KEY` is overwritten as before.
 - **`--value-file`** trims exactly one trailing newline (`\n` or `\r\n`), so files written by `echo` or an editor round-trip cleanly. Add `--raw` to store the file's bytes verbatim. `--value ""` stores an empty value.
-- **`-e` / `--editor`** opens the current value (or an empty file for a new `KEY`) in your editor, the same way as [`obscuro edit`](#obscuro-edit-key). Saving it unchanged is a no-op.
+- **`-e` / `--editor`** opens the current value (or an empty file for a new `KEY`) in your editor, the same way as [`obscuro edit`](#obscuro-edit-key). Saving it unchanged is a no-op, so `-e` skips the overwrite question.
 - `set` prints `Created secret 'KEY'` or `Updated secret 'KEY'` to stderr (with ` in namespace 'NAME'` outside `default`). It never prints the value.
 
-Run `obscuro set` with no `KEY` in a terminal to add several secrets in one session: you unlock the vault once, then enter a name and a value for each secret (with the same overwrite check and prompt shortcuts). Each secret is saved as soon as you enter it. Press `Esc` at the name prompt to finish; a summary lists the names that were created or updated.
+Run `obscuro set` with no `KEY` in a terminal to add several secrets in one session: you unlock the vault once, then enter a name and a value for each secret (with the same overwrite check and prompt shortcuts). Each secret is saved as soon as you enter it. After each one you're asked whether to add another; answer `n` (or press `Esc` at the name prompt) to finish. A summary then lists the names that were created or updated.
 
 ### `obscuro get KEY`
 
