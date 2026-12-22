@@ -75,7 +75,7 @@ Triggers on pushes and pull requests touching `website/**` or the workflow, and 
 
 ## Notes
 
-- Custom fonts live in `src/app/fonts/` (Satoshi, ClashDisplay, ClashGrotesk, IosevkaSS02). Loaded via `next/font/local` in `src/app/layout.tsx`.
+- Custom fonts live in `src/app/fonts/` (Satoshi, ClashDisplay, IosevkaSS02). Loaded via `next/font/local` in `src/app/layout.tsx` and bound to `--font-sans` / `--font-mono` on an unlayered `:root` in `globals.css`, because `fumadocs-ui/style.css` redefines both inside `@layer theme`.
 - Search uses Fumadocs' static Orama index via `src/app/api/search.json/route.ts`, exported at build time and searched in the browser.
 - CI sets `NEXT_PUBLIC_BASE_PATH` and `SITE_URL` from GitHub Pages metadata. Next.js prefixes internal links automatically; plain fetch URLs (such as search) must include the base path explicitly.
 - `src/lib/source.ts` is the single source of truth for the docs tree — page lookups, sidebar, search all derive from it.

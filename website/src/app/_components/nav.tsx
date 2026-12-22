@@ -1,18 +1,13 @@
 import Link from "next/link"
 
+import { BrandMark } from "./brand"
+
 export function Nav() {
   return (
     <header className="border-b border-border">
       <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-6">
-        <Link
-          href="/"
-          className="flex items-center gap-2 text-sm font-semibold"
-        >
-          <span
-            className="size-2 rounded-full bg-terminal"
-            aria-hidden="true"
-          />
-          Obscuro
+        <Link href="/" aria-label="Obscuro home">
+          <BrandMark />
         </Link>
         <nav
           aria-label="Main navigation"

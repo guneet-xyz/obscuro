@@ -14,12 +14,6 @@ const satoshi = localFont({
   display: "swap",
 })
 
-const clashGrotesk = localFont({
-  src: "./fonts/ClashGrotesk-Variable.woff2",
-  variable: "--font-clash",
-  display: "swap",
-})
-
 const clashDisplay = localFont({
   src: "./fonts/ClashDisplay-Variable.woff2",
   variable: "--font-clash-display",
@@ -96,7 +90,6 @@ export default function RootLayout({
       lang="en"
       className={cn(
         satoshi.variable,
-        clashGrotesk.variable,
         clashDisplay.variable,
         iosevka.variable,
         "dark scroll-smooth",

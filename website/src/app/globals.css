@@ -7,9 +7,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-satoshi);
-  --font-mono: var(--font-iosevka);
-  --font-heading: var(--font-clash);
+  --font-sans: var(--font-satoshi), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-iosevka), ui-monospace, monospace;
   --font-display: var(--font-clash-display);
   --font-body: var(--font-satoshi);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -120,86 +119,109 @@
   --fd-sidebar-width: 260px;
 }
 
-/* --- Code block styling --- */
-figure[data-rehype-pretty-code-figure] {
-  margin: 1.5rem 0;
-  border-radius: 0.75rem;
-  border: 1px solid #1a1a1a;
-  border-left: 3px solid #bf5af2;
-  background: #0a0a0a;
-  overflow: hidden;
+/*
+ * Font stacks. fumadocs-ui/style.css declares its own --font-sans and
+ * --font-mono on :root inside @layer theme, which beats the inline @theme
+ * values above for Tailwind's preflight (pre, code, kbd) and Fumadocs' own
+ * utilities. Unlayered declarations always win over layered ones.
+ */
+:root {
+  --font-sans:
+    var(--font-satoshi), ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono:
+    var(--font-iosevka), ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
 }
 
-figure[data-rehype-pretty-code-figure] pre {
-  background: transparent !important;
-  padding: 1rem 1.25rem;
-  margin: 0;
-  font-size: 0.875rem;
+/* --- Code blocks (Fumadocs figure.shiki) --- */
+figure.shiki pre {
   line-height: 1.7;
 }
 
-figure[data-rehype-pretty-code-figure] code {
-  font-family: var(--font-mono), ui-monospace, monospace;
+/*
+ * Without a title bar, Fumadocs floats the copy button over the top-right of
+ * the code. Reserve a gutter so long lines scroll beneath the button's column
+ * instead of running under it.
+ */
+figure.shiki:not(:has(figcaption)) > [role="region"] {
+  margin-right: 2.5rem;
 }
 
-/* Code block title bar */
-figure[data-rehype-pretty-code-figure] figcaption {
-  padding: 0.5rem 1rem;
-  font-size: 0.75rem;
-  font-family: var(--font-mono), ui-monospace, monospace;
-  color: #888;
-  background: #0e0e0e;
-  border-bottom: 1px solid #1a1a1a;
+figure.shiki:not(:has(figcaption)) > div:first-child:not([role="region"]) {
+  background: color-mix(in oklab, var(--color-fd-card) 85%, transparent);
 }
 
-/* Copy button styling */
-figure[data-rehype-pretty-code-figure] button[data-copy] {
-  color: #666;
-  transition: color 0.15s ease;
-}
-figure[data-rehype-pretty-code-figure] button[data-copy]:hover {
+figure.shiki button[aria-label^="Copy"]:hover,
+figure.shiki button[data-checked] {
   color: #bf5af2;
 }
 
 /* Inline code */
 :not(pre) > code {
-  background: #1a1a1a;
+  background: rgb(191 90 242 / 0.07);
+  border: 1px solid rgb(191 90 242 / 0.14);
   color: #d4a0f5;
-  padding: 0.15em 0.4em;
+  padding: 0.05em 0.35em;
   border-radius: 0.3rem;
   font-size: 0.875em;
-  font-family: var(--font-mono), ui-monospace, monospace;
+  font-family: var(--font-mono);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
-/* --- Table of Contents styling --- */
-nav[role="doc-toc"] a,
-div[class*="toc"] a,
-aside a[href^="#"] {
-  transition:
-    color 0.15s ease,
-    border-color 0.15s ease;
+/* Code in headings and the table of contents reads as part of the title */
+:is(h1, h2, h3, h4) > code,
+#nd-toc code,
+[data-toc-popover] code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-size: 0.95em;
 }
 
-nav[role="doc-toc"] a[data-active="true"],
-div[class*="toc"] a[data-active="true"],
-aside a[href^="#"][data-active="true"] {
-  color: #d4a0f5 !important;
-  border-color: #d4a0f5 !important;
+/* --- Docs tables --- */
+.prose td:first-child > code,
+.prose th:first-child > code {
+  white-space: nowrap;
 }
 
-nav[role="doc-toc"] a:hover,
-div[class*="toc"] a:hover,
-aside a[href^="#"]:hover {
-  color: #d4a0f5 !important;
+/* Wide tables scroll inside their wrapper instead of squashing columns */
+.prose div:has(> table) > table:has(th:nth-child(3)) {
+  min-width: 40rem;
 }
 
-/* TOC left border indicator */
-div[id="nd-toc"] a[data-active="true"],
-div[id="nd-toc"] a[aria-selected="true"] {
-  color: #d4a0f5 !important;
-  border-left-color: #d4a0f5 !important;
+/*
+ * Scroll shadows: purple edge shadows appear only while more columns are
+ * hidden on that side. The "local" covers move with the content and hide each
+ * shadow once that edge is reached. The table itself is made transparent so
+ * the wrapper's background shows through.
+ */
+.prose div:has(> table) {
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(to right, var(--color-fd-card) 30%, transparent) left /
+      2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--color-fd-card) 30%, transparent) right /
+      2.5rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(191 90 242 / 0.3), transparent)
+      left / 0.75rem 100% no-repeat scroll,
+    radial-gradient(
+        farthest-side at 100% 50%,
+        rgb(191 90 242 / 0.3),
+        transparent
+      )
+      right / 0.75rem 100% no-repeat scroll,
+    var(--color-fd-card);
+  scrollbar-width: thin;
+  scrollbar-color: #2a2a2a transparent;
 }
 
-div[id="nd-toc"] a:hover {
-  color: #d4a0f5 !important;
+.prose div:has(> table) > table {
+  background: transparent;
+}
+
+.prose div:has(> table) th {
+  background: rgb(255 255 255 / 0.03);
 }
