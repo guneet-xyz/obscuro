@@ -1,6 +1,7 @@
 version: 2
-# Version updates are off on purpose: a limit of 0 stops routine update PRs.
-# Dependabot alerts and security updates are not affected.
+# gomod and npm version updates are off on purpose (limit 0). Their Dependabot
+# alerts and security updates still work. github-actions version updates stay on
+# because GitHub does not raise alerts for actions pinned to a SHA.
 updates:
   - package-ecosystem: "gomod"
     directory: "/"
@@ -45,7 +46,7 @@ updates:
       day: "monday"
       time: "09:00"
       timezone: "UTC"
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 5
     commit-message:
       prefix: "chore"
       include: "scope"
