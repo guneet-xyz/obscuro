@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/guneet-xyz/obscuro/compare/v1.18.0...v1.18.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** bump golang.org/x/crypto from 0.61.0 to 0.62.0 ([#82](https://github.com/guneet-xyz/obscuro/issues/82)) ([13e2d9f](https://github.com/guneet-xyz/obscuro/commit/13e2d9f666cb6834c85f5c6573d2653b05db7336))
+
 ## [1.18.0](https://github.com/guneet-xyz/obscuro/compare/v1.17.1...v1.18.0) (2026-12-22)
 
 
