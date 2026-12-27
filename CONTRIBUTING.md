@@ -78,5 +78,5 @@ Before modifying Go packages or cryptographic code, review [`AGENTS.md`](AGENTS.
 
 1. Fork or branch off `main` with a clear, scoped branch name.
 2. Keep pull requests focused and include unit tests for behavioral changes or bug fixes.
-3. Run the local verification commands above and ensure all CI checks (`Format`, `Build`, `Test`, `Workflows`, plus `Lint, Format & Build` for `website/` changes) pass.
+3. Run the local verification commands above and ensure all CI checks (`Format`, `Build`, `Test`, `Test (arm64)`, `Workflows`, plus `Lint, Format & Build` for `website/` changes) pass.
 4. Fill out the pull request template and link any related issue.
