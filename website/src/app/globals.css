@@ -181,6 +181,13 @@ figure.shiki button[data-checked] {
   margin-inline-end: -6px;
 }
 
+/* Without hover the button never shows, but a tap would still copy the link. */
+@media (hover: none) {
+  .prose :is(h2, h3, h4) > button {
+    visibility: hidden;
+  }
+}
+
 /*
  * Table of contents: a straight rail with the active items highlighted on it.
  * Fumadocs draws a curved SVG rail with a dot instead, and sets the indent
