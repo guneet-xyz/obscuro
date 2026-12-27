@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -403,6 +404,57 @@ func TestDeriveKeyDifferentPasswords(t *testing.T) {
 	key2 := DeriveKey("password2", salt)
 	if string(key1) == string(key2) {
 		t.Fatal("different passwords should produce different keys")
+	}
+}
+
+// TestDeriveKeyKnownAnswers pins the exact keys DeriveKey must produce.
+//
+// The expected keys do not come from this code or golang.org/x/crypto. They were
+// computed with the reference C library through Python argon2-cffi, and
+// cross-checked with OpenSSL:
+//
+//	hash_secret_raw(password, salt, time_cost=3, memory_cost=65536,
+//	    parallelism=4, hash_len=32, type=Type.ID, version=0x13)
+//
+// If this test fails, existing vaults would no longer open. Do not update the
+// expected keys to make it pass: fix or revert the change that broke it.
+func TestDeriveKeyKnownAnswers(t *testing.T) {
+	tests := []struct {
+		name     string
+		password string
+		salt     string
+		wantHex  string
+	}{
+		{
+			name:     "ASCII password",
+			password: "correct horse battery staple",
+			salt:     "obscuro-kat-salt",
+			wantHex:  "0a7924860ebd4110e378a2038578e1341355f519f3afc0e9600b9569fad669dc",
+		},
+		{
+			// "pässwörd-日本語-🔑", escaped so that an editor cannot change
+			// its Unicode normalization.
+			name:     "non-ASCII UTF-8 password and binary salt",
+			password: "p\u00e4ssw\u00f6rd-\u65e5\u672c\u8a9e-\U0001f511",
+			salt:     "\x00\x01\x7f\x80\xc3\xff\xfe\x0a\x0d\x20\x91\xa4\xb7\xdc\xe5\xf6",
+			wantHex:  "d3ac76fb2938af1b0a99166280f2d31752aecb84cc9f615fc827c0c3a1bf60dd",
+		},
+		{
+			name:     "password containing tabs",
+			password: "correct\thorse battery\tstaple",
+			salt:     "obscuro-kat-salt",
+			wantHex:  "1ed854c8d92e400ef8583eeb29c5f0bbd3a7c506ff0cf70e245f89a4c0d36d07",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if len(tt.salt) != SaltSize {
+				t.Fatalf("salt is %d bytes, want %d", len(tt.salt), SaltSize)
+			}
+			if got := hex.EncodeToString(DeriveKey(tt.password, []byte(tt.salt))); got != tt.wantHex {
+				t.Errorf("DeriveKey(%q, %x) = %s, want %s; existing vaults would no longer open", tt.password, tt.salt, got, tt.wantHex)
+			}
+		})
 	}
 }
 
