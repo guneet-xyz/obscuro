@@ -43,7 +43,7 @@ pnpm format:check
 pnpm build
 ```
 
-Run `pnpm format:write` to apply Prettier formatting (including import sorting). See [`website/AGENTS.md`](website/AGENTS.md) for stack pins and site conventions (for example, `fumadocs-core`, `fumadocs-mdx`, and `fumadocs-ui` must be bumped together).
+Run `pnpm format:write` to apply Prettier formatting (including import sorting). See [`website/AGENTS.md`](website/AGENTS.md) for stack pins and site conventions (for example, `fumadocs-core`, `fumadocs-ui`, `fumadocs-mdx`, and `@fumadocs/mdx-remote` must be bumped together).
 
 ### GitHub Actions Workflows
 
