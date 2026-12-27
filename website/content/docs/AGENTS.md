@@ -1,6 +1,6 @@
 # website/content/docs/
 
-MDX content for the docs site. Loaded by `fumadocs-mdx` via `source.config.ts`; surfaced through `src/lib/source.ts`. **Edit MDX here, never the generated `.source/` dir.**
+MDX content for the docs site. Loaded by `fumadocs-mdx` through the collection in `src/lib/source.ts`; global MDX options are in `source.config.ts`.
 
 ## Layout
 
@@ -38,9 +38,9 @@ Missing either field breaks the fumadocs page renderer at build time.
 
 ## Conventions
 
-- **Code fences** are highlighted at build time by `rehype-code` (theme `vitesse-dark`). Use language tags (` ```sh `, ` ```yaml `, ` ```go `) — bare `` ` `` won't highlight.
+- **Code fences** are highlighted at build time by Shiki (theme `vitesse-dark`). Use language tags (` ```sh `, ` ```yaml `, ` ```go `) — bare `` ` `` won't highlight.
 - Use `__PLACEHOLDER__` (double underscore) when illustrating `obscuro inject` — that is the literal substitution syntax the CLI looks for. Never use `${VAR}` or `{{var}}` in those examples; readers copy-paste.
-- Inline `<Callout>` and other fumadocs MDX components are available **without import** (registered globally in `mdx-components.tsx`).
+- Inline `<Callout>` and other fumadocs MDX components are available **without import** (passed to the page body in `src/app/docs/[[...slug]]/page.tsx`).
 - Wikilink-style `[[page]]` is **not** supported — use standard markdown links: `[Init](/docs/commands/init)`.
 
 ## Anti-patterns

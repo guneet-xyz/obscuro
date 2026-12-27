@@ -1,12 +1,11 @@
 import type { MetadataRoute } from "next"
 
-import { absolutePageUrl, absoluteUrl } from "@/lib/site"
-import { source } from "@/lib/source"
+import { absolutePageUrl, absoluteUrl, getDocsPages } from "@/lib/site"
 
 export const dynamic = "force-static"
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const docPages: MetadataRoute.Sitemap = source.getPages().map((page) => ({
+  const docPages: MetadataRoute.Sitemap = getDocsPages().map((page) => ({
     url: absolutePageUrl(page.url),
     changeFrequency: "weekly",
     priority: page.url === "/docs" ? 0.9 : 0.7,
