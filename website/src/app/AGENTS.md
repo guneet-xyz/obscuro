@@ -6,7 +6,7 @@ Next.js 16 App Router. One landing page (`page.tsx`) + one docs catch-all (`docs
 
 ```
 app/
-├── layout.tsx                 # Root: loads 3 local font families, sets <html> + SEO/OpenGraph metadata, wraps fumadocs RootProvider
+├── layout.tsx                 # Root: loads 3 local font families, sets <html> + SEO/OpenGraph metadata, wraps Provider
 ├── page.tsx                   # Static homepage: agent-focused intro, trust bar, install + agent prompt, three-step example, agent workflows, guide links
 ├── globals.css                # @import "tailwindcss" — sole stylesheet
 ├── favicon.ico
@@ -17,6 +17,8 @@ app/
 │   ├── brand.tsx              # BrandMark (dot + wordmark) shared by nav.tsx and docs/layout.tsx
 │   ├── nav.tsx                # Top navigation bar
 │   ├── footer.tsx             # Site footer
+│   ├── provider.tsx           # Client wrapper around fumadocs RootProvider (static search dialog, no theme switching)
+│   ├── search-dialog.tsx      # Ctrl+K dialog; searches the exported index in the browser
 │   ├── code-block.tsx         # Static terminal/code snippet wrapper (wraps long lines by default)
 │   └── copy-button.tsx        # Client component clipboard copy button
 ├── docs/
@@ -24,7 +26,7 @@ app/
 │   └── [[...slug]]/page.tsx   # Optional-catch-all → resolves MDX via fumadocs `source.getPage(slug)`
 ├── agents.md/route.ts         # Raw Markdown of content/docs/agents.mdx (frontmatter stripped, /docs links absolutized with trailing slashes)
 ├── llms.txt/route.ts          # llms.txt index pointing at /agents.md and every docs page with trailing slashes
-└── api/search.json/route.ts   # fumadocs static Orama index — exports staticGET as GET
+└── api/search.json/route.ts   # fumadocs static search index — exports staticGET as GET
 ```
 
 ## Conventions
@@ -33,7 +35,7 @@ app/
 - `_components/` (underscore prefix) is the **only** sanctioned home for non-routing components used by pages here. Shared/cross-route UI goes to `src/components/ui/` (shadcn) instead.
 - Fonts are loaded via `next/font/local` in `layout.tsx` and exposed as CSS variables — reference them from Tailwind classes (`font-sans`, `font-display`, `font-mono`), never via raw `font-family` declarations.
 - The docs route uses Next 16's **double-bracket optional catch-all** `[[...slug]]` — `app/docs` and `app/docs/installation` both resolve here. Do not add `app/docs/page.tsx`; it will conflict.
-- `api/search.json/route.ts` exports the fumadocs `staticGET` handler with `dynamic = "force-static"` for GitHub Pages. RootProvider uses static search against the base-path-prefixed index URL. Customize indexed content via the loader in `src/lib/source.ts`.
+- `api/search.json/route.ts` exports the fumadocs `staticGET` handler with `dynamic = "force-static"` for GitHub Pages. `_components/search-dialog.tsx` loads it from the base-path-prefixed URL with `useStaticSearch()`. Customize indexed content via the loader in `src/lib/source.ts`.
 
 - `agents.md/` and `llms.txt/` are route segments whose names include the file extension, so the static export writes `out/agents.md` and `out/llms.txt`. Absolute URLs come from `src/lib/site.ts` (`SITE_URL`).
 - Keep `content/docs/agents.mdx` plain Markdown (no MDX components): `/agents.md` serves its raw source to agents.

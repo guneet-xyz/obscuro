@@ -1,10 +1,11 @@
-import { RootProvider } from "fumadocs-ui/provider/next"
 import type { Metadata } from "next"
 import localFont from "next/font/local"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { absolutePageUrl, absoluteUrl, SITE_URL } from "@/lib/site"
 import { cn } from "@/lib/utils"
+
+import { Provider } from "./_components/provider"
 
 import "./globals.css"
 
@@ -98,19 +99,9 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-background text-foreground antialiased">
-        <RootProvider
-          search={{
-            options: {
-              type: "static",
-              api: `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/search.json`,
-            },
-          }}
-          theme={{
-            enabled: false,
-          }}
-        >
+        <Provider>
           <TooltipProvider>{children}</TooltipProvider>
-        </RootProvider>
+        </Provider>
       </body>
     </html>
   )

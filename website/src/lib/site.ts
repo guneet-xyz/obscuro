@@ -18,6 +18,12 @@ export function absolutePageUrl(path: string) {
   return absoluteUrl(withTrailingSlash(path))
 }
 
+/** Every docs page, top-level pages first. */
+export function getDocsPages() {
+  const depth = (path: string) => path.split("/").length
+  return source.getPages().sort((a, b) => depth(a.path) - depth(b.path))
+}
+
 export async function getPageMarkdown(slug: string[]) {
   const page = source.getPage(slug)
   if (!page) throw new Error(`Missing docs page: /docs/${slug.join("/")}`)
