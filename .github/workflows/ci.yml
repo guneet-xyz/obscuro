@@ -80,6 +80,29 @@ jobs:
           go-version-file: go.mod
       - run: go test ./...
 
+  # golang.org/x/crypto derives keys with assembly on amd64 but plain Go on
+  # arm64, so the amd64 job does not cover the code in the arm64 binaries.
+  # Kept separate from Test: a matrix would rename that required check.
+  test-arm64:
+    name: Test (arm64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check that this is arm64
+        run: |
+          set -euo pipefail
+          uname -m
+          go env GOARCH
+          test "$(uname -m)" = aarch64
+          test "$(go env GOARCH)" = arm64
+      - run: go test ./...
+
   workflows:
     name: Workflows
     runs-on: ubuntu-latest
